@@ -51,7 +51,7 @@ fi
 
 # Create a simple test that imports the C backend module
 TEST_FILE=$(mktemp ".zepa-c-backend.XXXXXX.zp")
-trap 'rm -f "$TEST_FILE"' EXIT
+trap 'rm -f "$TEST_FILE" "$TEST_FILE.c"' EXIT
 
 cat > "$TEST_FILE" <<'EOF'
 import "bootstrap/b4/c_backend.zp"
@@ -103,6 +103,20 @@ say "Emits file/json runtime: " + str(file_json_runtime["status"] != "rejected" 
 say "Rejects write_file arity mismatch: " + str(file_arity_mismatch["status"] == "rejected")
 say "Rejects unknown builtin: " + str(unknown_builtin["status"] == "rejected")
 say "Rejects builtin arity mismatch: " + str(builtin_arity_mismatch["status"] == "rejected")
+EOF
+
+cat >> "$TEST_FILE" <<EOF
+let c_path = "$TEST_FILE.c"
+if c_needs_sqlite(c_path):
+    raise "Unexpected SQLite dependency for a missing C file"
+let db_c = c_backend_generate([{"op": "const", "value": ":memory:"}, {"op": "call", "name": "db_open", "argc": 1}, {"op": "pop"}, {"op": "halt"}])
+write_text(c_path, join(db_c, "\r\n"))
+if not c_needs_sqlite(c_path):
+    raise "Missing SQLite dependency for generated db_open program"
+# The seed carries the same header inside a C string literal.
+write_text(c_path, "const char *seed = " + json(join(db_c, "\n")) + ";")
+if c_needs_sqlite(c_path):
+    raise "Unexpected SQLite dependency for a quoted header"
 EOF
 
 ZEPA_TEST_FILE="$TEST_FILE"

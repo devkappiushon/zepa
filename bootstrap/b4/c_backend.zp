@@ -924,4 +924,13 @@ export fn c_backend_ownership():
     return {"complete_language": false, "implemented_opcode_families": ["scalar_constants", "scalar_arithmetic", "scalar_boolean_logic", "scalar_comparison", "scalar_print", "scalar_stack_dup", "numeric_list_handles", "numeric_map_handles", "numeric_struct_handles", "builtin_call_dispatch", "list_concat"], "owner": "zepa", "ownership_slice": "zepa_owned_scalar_backend", "reference_owner": "python_c_backend", "result_contract": c_backend_result_contract(), "status": "zepa_owned_scalar_collection_object_backend_slice", "schema_version": 1}
 
 export fn c_needs_sqlite(c_path):
-    return contains(read_file(c_path), "ZEPA_DB_SQLITE_LINK")
+    let source = ""
+    try:
+        source = read_text(c_path)
+    catch error:
+        return false
+    # The seed embeds the same header as quoted C data. Match only the emitted line.
+    for line in split(source, "\n"):
+        if trim(line) == "marker: ZEPA_DB_SQLITE_LINK). Semantics mirror native stdlib_db.rs:":
+            return true
+    return false
