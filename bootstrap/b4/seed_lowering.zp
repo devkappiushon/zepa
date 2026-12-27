@@ -2974,6 +2974,21 @@ export fn seed_diag_is_header(text):
         return true
     return false
 
+# seed_parse_stmt allows a final class method to have an empty body.
+# Only direct members qualify, even when a class contains nested functions.
+export fn seed_diag_is_final_method(entries, index):
+    let entry = entries[index]
+    if index + 1 != len(entries):
+        return false
+    if not starts_with(entry["code"], "fn ") and not starts_with(entry["code"], "def "):
+        return false
+    let parent = index - 1
+    while parent >= 0:
+        if entries[parent]["indent"] < entry["indent"]:
+            return starts_with(entries[parent]["code"], "class ") and entries[parent + 1]["indent"] == entry["indent"]
+        parent = parent - 1
+    return false
+
 export fn seed_diag_binding_name(text):
     let name = seed_lowering_strip(text)
     let colon = seed_lowering_index_of(name, ":", 0)
@@ -3117,9 +3132,17 @@ export fn seed_diagnose_source(source):
             if not ends_with(text, ":"):
                 diagnostics = append(diagnostics, seed_diag(number, len(text), "expected ':' at end of class header"))
             let class_name = seed_lowering_strip(seed_lowering_rstrip_colons(substring(text, 6, len(text))))
-            let base_pos = seed_lowering_index_of(class_name, "(", 0)
-            if base_pos >= 0:
-                class_name = seed_lowering_strip(substring(class_name, 0, base_pos))
+            let class_header = seed_lowering_class_header(text)
+            if class_header["base"] != none:
+                class_name = class_header["name"]
+                let base_name = class_header["base"]
+                if not seed_lowering_is_identifier(base_name):
+                    let base_column = seed_lowering_rindex_of(text, base_name) + 1
+                    diagnostics = append(diagnostics, seed_diag(number, base_column, "invalid base class name '" + base_name + "'"))
+            else:
+                let base_pos = seed_lowering_index_of(class_name, "(", 0)
+                if base_pos >= 0:
+                    class_name = seed_lowering_strip(substring(class_name, 0, base_pos))
             if not seed_lowering_is_identifier(class_name):
                 diagnostics = append(diagnostics, seed_diag(number, 7, "invalid class name '" + class_name + "'"))
         if text == "else" or text == "try" or text == "except":
@@ -3161,7 +3184,7 @@ export fn seed_diagnose_source(source):
             if index + 1 < len(entries):
                 if entries[index + 1]["indent"] > entry["indent"]:
                     has_body = true
-            if not has_body:
+            if not has_body and not seed_diag_is_final_method(entries, index):
                 diagnostics = append(diagnostics, seed_diag(number, len(text), "missing indented block after header"))
         index = index + 1
     if len(stack) > 0 and not balance_reported and len(diagnostics) < 20:

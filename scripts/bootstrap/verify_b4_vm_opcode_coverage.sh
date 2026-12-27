@@ -679,6 +679,13 @@ check_runner("f4_constructor_self_binding", runner_run_source(f4_self_binding_so
 check_runner("f4_empty_class_eof", runner_run_source("class Empty:"))
 let f4_method_eof_source = "class Empty:\n    fn ping(self):"
 check_runner("f4_method_header_eof", runner_run_source(f4_method_eof_source))
+# Diagnostics must distinguish a final direct method from other missing bodies.
+check_runner("f4_class_method_eof", runner_run_source("class Base:\nclass Child extends Base:\n    let x = 1\n    fn ping(self):\n    # end"))
+check_runner("f4_class_bad_base", runner_run_source("class Child extends Bad Name:"))
+check_runner("f4_class_bad_name", runner_run_source("class Bad Name:"))
+check_runner("f4_class_nested_eof", runner_run_source("class Box:\n    fn method(self):\n        fn inner():"))
+check_runner("f4_class_dedent_eof", runner_run_source("class Box:\n    let x = 1\nfn f():"))
+check_runner("f4_method_missing_body", runner_run_source("class Box:\n    fn method(self):\nsay 1"))
 let f5_import_source = "import \"no_such_module.zp\"\nsay 1"
 check("f5_import_no_file_load", seed_compile_program(f5_import_source))
 let f5_import_semicolon_source = "import \"alpha.zp\";\nsay 2"
@@ -901,6 +908,12 @@ f4_mutating_method_value_semantics:[1,2]:ok:0
 f4_constructor_self_binding:[3]:ok:0
 f4_empty_class_eof:[]:ok:0
 f4_method_header_eof:[]:ok:0
+f4_class_method_eof:[]:ok:0
+f4_class_bad_base:[]:error:syntax_error:1:invalid base class name 'Bad Name':1
+f4_class_bad_name:[]:error:syntax_error:1:invalid class name 'Bad Name':1
+f4_class_nested_eof:[]:error:syntax_error:3:missing indented block after header:1
+f4_class_dedent_eof:[]:error:syntax_error:3:missing indented block after header:1
+f4_method_missing_body:[]:error:syntax_error:2:missing indented block after header:1
 f5_import_no_file_load:[1]:ok
 f5_import_semicolon:[2]:ok
 f5_import_binds_no_names:[]:error:unknown_local:greet
@@ -937,5 +950,5 @@ if ! cmp "$OUTPUT" "${OUTPUT}.expected"; then
     diff -u "${OUTPUT}.expected" "$OUTPUT" >&2 || true
     fail "VM opcode coverage output changed"
 fi
-echo "PASS: Zepa VM executes the 66 seed-dialect opcodes on 54 fixtures + runner r3 on 18 fixtures + seed s1 on 7 fixtures + differential s2 on 16 fixtures + seed s3 evidence wiring structure + frontend f1 try/except/raise on 5 fixtures + seed bare-file + frontend f2 break/continue on 9 fixtures + frontend f3 field access/method call on 10 fixtures + frontend f4 class/constructor on 15 fixtures + f4 diagnostic stage probes + frontend f5 import/export/closure on 16 fixtures + evidence string/list/json/file builtins on 4 fixtures"
+echo "PASS: Zepa VM executes the 66 seed-dialect opcodes on 54 fixtures + runner r3 on 18 fixtures + seed s1 on 7 fixtures + differential s2 on 16 fixtures + seed s3 evidence wiring structure + frontend f1 try/except/raise on 5 fixtures + seed bare-file + frontend f2 break/continue on 9 fixtures + frontend f3 field access/method call on 10 fixtures + frontend f4 class/constructor on 21 fixtures + f4 diagnostic stage probes + frontend f5 import/export/closure on 16 fixtures + evidence string/list/json/file builtins on 4 fixtures"
 echo "Zepa VM opcode coverage verification passed"
