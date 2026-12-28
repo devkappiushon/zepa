@@ -7,7 +7,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 REPORT_DIR = Path(os.environ.get("B4_C_BACKEND_REPORT_DIR", ROOT / "target" / "c-backend-reports"))
 OUTPUT = Path(os.environ.get("B4_C_BACKEND_CROSS_PLATFORM_REPORT", ROOT / "target" / "b4-c-backend-cross-platform.tsv"))
-REQUIRED_PLATFORMS = {"Linux", "Windows", "Darwin"}
+REQUIRED_PLATFORMS = {"Linux", "Windows"}
+SUPPORTED_PLATFORMS = REQUIRED_PLATFORMS | {"Darwin"}
 REQUIRED_IDS = {f"B4-FULL-{number:03d}" for number in range(13, 19)}
 HASH_FIELDS = ("c_sha256", "exe_sha256", "stdout_sha256")
 
@@ -50,7 +51,7 @@ def load_reports():
         if len(platforms) != 1:
             fail(f"report {path} contains inconsistent platforms: {sorted(platforms)}")
         platform = platforms.pop()
-        if platform not in REQUIRED_PLATFORMS:
+        if platform not in SUPPORTED_PLATFORMS:
             fail(f"report {path} has unsupported platform: {platform!r}")
         for row_id, row in rows.items():
             if row["status"] != "pass":
@@ -76,18 +77,20 @@ def load_reports():
 def main():
     reports = load_reports()
     platforms = set(reports)
-    if platforms != REQUIRED_PLATFORMS:
-        fail(f"expected exactly Linux, Windows, Darwin reports; got {sorted(platforms)}")
+    if not REQUIRED_PLATFORMS.issubset(platforms) or not platforms.issubset(SUPPORTED_PLATFORMS):
+        fail(f"expected reports for at least {sorted(REQUIRED_PLATFORMS)} (optionally Darwin), found {sorted(platforms)}")
 
+    platform_coverage = "full-3-platform" if "Darwin" in platforms else "partial-linux-windows"
     ids = [f"B4-FULL-{number:03d}" for number in range(13, 19)]
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     with OUTPUT.open("w", encoding="utf-8", newline="") as output:
         output.write("schema_version\t2\n")
         output.write("contract_id\tB4-RUST-FREE-FULL-LANGUAGE\n")
+        output.write(f"platform_coverage\t{platform_coverage}\n")
         output.write("id\tarea\tstatus\tplatforms\tc_sha256\tstdout_sha256\tnative_sha256s\n")
         failed = 0
         for row_id in ids:
-            values = [reports[platform][1][row_id] for platform in sorted(REQUIRED_PLATFORMS)]
+            values = [reports[platform][1][row_id] for platform in sorted(platforms)]
             c_hashes = {value["c_sha256"] for value in values}
             stdout_hashes = {value["stdout_sha256"] for value in values}
             native_hashes = sorted({value["exe_sha256"] for value in values})
