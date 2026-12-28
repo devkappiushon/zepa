@@ -71,11 +71,20 @@ class CrossPlatformAggregationTests(unittest.TestCase):
         self.assertIn("summary\t6\t0\n", report)
         self.assertEqual(report.count("\tpass\t"), 6)
 
-    def test_rejects_missing_platform(self):
+    def test_accepts_missing_darwin_partial(self):
         for platform in PLATFORMS[:2]:
             write_report(self.directory / f"{platform}.tsv", platform)
 
-        with self.assertRaisesRegex(SystemExit, "exactly Linux, Windows, Darwin"):
+        self.aggregate()
+        report = self.output.read_text(encoding="utf-8")
+        self.assertIn("platform_coverage\tpartial-linux-windows\n", report)
+        self.assertIn("summary\t6\t0\n", report)
+        self.assertEqual(report.count("\tpass\t"), 6)
+
+    def test_rejects_missing_windows(self):
+        for platform in ("Linux", "Darwin"):
+            write_report(self.directory / f"{platform}.tsv", platform)
+        with self.assertRaisesRegex(SystemExit, "expected reports for at least"):
             self.aggregate()
 
     def test_rejects_incomplete_platform_report(self):
