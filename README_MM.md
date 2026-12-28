@@ -131,7 +131,7 @@ Projects များသည် ရိုးရှင်းပြီး user-mana
 
 Package registry သည် 2026-12-26 တွင် live ဖြစ်ခဲ့သည်။ Index သည် <https://zepalang-dev.github.io/zepa-packages/index.json> တွင်ရှိပြီး registry repository မှာ [ZepaLang-Dev/zepa-packages](https://github.com/ZepaLang-Dev/zepa-packages) ဖြစ်သည်။
 
-- **Official packages 10 ခု** register လုပ်ထားသည်။ `test`, `json`, `log`, `sqlite`, `jwt` တို့ကို ယခု သုံးနိုင်ပြီး `env`, `datetime`, `csv`, `http`, `markdown` တို့မှာ registry push ကို စောင့်နေဆဲဖြစ်သည်။
+- **Official packages 55 ခု** register လုပ်ထားသည်။ `test`, `json`, `log`, `sqlite`, `jwt` တို့ကို ယခု သုံးနိုင်ပြီး `env`, `datetime`, `csv`, `http`, `markdown` အပါအဝင် live index တွင် ပါဝင်သည် (validate registry CI green)။ Index တွင် ပါဝင်ခြင်းသည် package တိုင်း feature-complete ဖြစ်သည်ဟု မဆိုလိုပါ။ Resolver/semver မှာ partial ဖြစ်နေဆဲဖြစ်ပြီး `self_hosted=false` ဖြစ်သည်။
 - Packages များကို checksum-verified `.zpkg` artifacts အဖြစ် ပို့သည်။ `zepa add json` ယခု အလုပ်လုပ်သည်။
 - Bundled templates လေးခု ရှိသည်: `hello`, `cli`, `api`, `library`။
 - **ရိုးသားသော အခြေအနေ:** index checksum verification အလုပ်လုပ်သော်လည်း maintainer signing (`_index.json.asc`) pending ဖြစ်နေသေးသဖြင့် signature verification ကို မကြေညာသေးပါ။
