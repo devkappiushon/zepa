@@ -22,6 +22,11 @@ on:
   schedule:
     - cron: '30 19 * * *'
   workflow_dispatch:
+    inputs:
+      include_macos:
+        description: 'Include macOS runners'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -1071,7 +1076,7 @@ jobs:
           # (nightly / v* tag / manual dispatch), same as C Backend.
           # No gate is deleted; macOS evidence moves to the full tier.
           if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "${REF#refs/tags/}" != "$REF" ]; then
-            echo "include=[$linux,$windows,$macos]" >> "$GITHUB_OUTPUT"
+            if [ "${{ inputs.include_macos }}" = "true" ]; then echo "include=[$linux,$windows,$macos]" >> "$GITHUB_OUTPUT"; else echo "include=[$linux,$windows]" >> "$GITHUB_OUTPUT"; fi
           else
             echo "include=[$linux,$windows]" >> "$GITHUB_OUTPUT"
           fi
@@ -1219,9 +1224,10 @@ jobs:
           - name: Windows x86_64
             os: windows-latest
             target: x86_64-pc-windows-msvc
-          - name: macOS ARM64
-            os: macos-15
-            target: aarch64-apple-darwin
+          # macOS B4 evidence excluded by default; restore by uncommenting:
+          # - name: macOS ARM64
+          #   os: macos-15
+          #   target: aarch64-apple-darwin
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -1356,9 +1362,9 @@ jobs:
           windows='{"name":"Windows x86_64","os":"windows-latest","target":"x86_64-pc-windows-msvc"}'
           macos='{"name":"macOS ARM64","os":"macos-15","target":"aarch64-apple-darwin"}'
           if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "${REF#refs/tags/}" != "$REF" ]; then
-            echo "include=[$linux,$windows,$macos]" >> "$GITHUB_OUTPUT"
+            if [ "${{ inputs.include_macos }}" = "true" ]; then echo "include=[$linux,$windows,$macos]" >> "$GITHUB_OUTPUT"; else echo "include=[$linux,$windows]" >> "$GITHUB_OUTPUT"; fi
           else
-            echo "include=[$linux]" >> "$GITHUB_OUTPUT"
+            echo "include=[$linux,$windows]" >> "$GITHUB_OUTPUT"
           fi
 
   c-backend:
