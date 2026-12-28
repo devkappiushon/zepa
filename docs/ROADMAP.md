@@ -1,8 +1,13 @@
 # Zepa Roadmap
 
-Honest status: v2.13.0 prepared (pending tag), v2.12.0 latest published; B4 contract certified (CI #1231, 20/20,
-2026-12-25); shipped CLI is still the Rust reference (`self_hosted=false`).
-Language first — compiler correctness before ecosystem features.
+Honest status: v2.13.0 is the Latest published release (2026-12-26,
+master `f18556d`, 18 assets); registry index has 10 official packages
+live (0.1.0, signing pending) while Zepa Studio lists 19 catalog entries
+(not the installable count); shipped CLI is still the Rust reference
+(`self_hosted=false`). Language first — compiler correctness before
+ecosystem features.
+
+B4 status (literal): B4 acceptance-contract certified; last full-evidence CI #1303 passed 20/20 on 2026-12-27 (pre-mega-9 master `6a471fa`); mega-9/mega-10 changes are NOT yet B4-verified (CI #1317 pending at last check); shipped CLI is the Rust reference (`self_hosted=false`).
 
 B4: Linux, Windows, and macOS evidence complete
 
@@ -13,8 +18,8 @@ B4: Linux, Windows, and macOS evidence complete
 - [ ] Seed / C-backend parity follow-ups (e.g. sorted `keys()`)
 
 ## Next (reliability + packages)
-- [ ] Package registry backend + `zepa add / search / publish`
-- [ ] Official packages: http, json, sqlite, test, log, env, datetime, csv, markdown, jwt
+- [x] Package registry backend + `zepa add / search / publish --dry-run` (live; signing pending, signature `unverified`)
+- [x] Official packages live (10, all 0.1.0): http, json, sqlite, test, log, env, datetime, csv, markdown, jwt
 - [ ] Reproducible package resolution (offline, pinned)
 - [ ] VM differential testing wired to seed
 

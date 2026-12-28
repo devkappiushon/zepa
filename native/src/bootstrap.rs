@@ -153,12 +153,20 @@ fn fn_sig(
     }
 }
 
-/// Register every function/class signature before inference so calls
-/// resolve regardless of declaration order (matching the previous
-/// top-level function-return collection, now including nested
-/// functions, class fields, and methods). Unannotated field types
-/// are inferred in declaration order with `self` bound, so a later
-/// field default may read an earlier field through `self`.
+/// Register the function/class signatures declared at this block
+/// level before inference so calls resolve regardless of
+/// declaration order within the block. Nested bodies are NOT
+/// collected here: a function or class declared inside a
+/// function, branch, loop, or class body is local to that body
+/// (matching evaluator registration, which is scoped to the
+/// defining function), so `typed_ir_block` collects each nested
+/// body into its own cloned environment instead of leaking
+/// local declarations into the enclosing scope or letting a
+/// same-named local overwrite a top-level declaration.
+/// Unannotated field types are inferred after every skeleton at
+/// this level is registered, with `self` bound, so a field
+/// default may read an earlier field through `self` or construct
+/// a sibling class declared later in the same block.
 fn collect_typed_ir_declarations(program: &Program, env: &mut TypedIrEnv) {
     for statement in &program.statements {
         match &statement.node {
@@ -167,7 +175,6 @@ fn collect_typed_ir_declarations(program: &Program, env: &mut TypedIrEnv) {
                 type_params,
                 params,
                 return_type,
-                body,
                 is_async,
                 ..
             } => {
@@ -175,7 +182,6 @@ fn collect_typed_ir_declarations(program: &Program, env: &mut TypedIrEnv) {
                     name.clone(),
                     fn_sig(type_params, params, return_type, *is_async),
                 );
-                collect_typed_ir_declarations(body, env);
             }
             Stmt::Class { name, base, body } => {
                 let mut info = ClassInfo {
@@ -213,68 +219,44 @@ fn collect_typed_ir_declarations(program: &Program, env: &mut TypedIrEnv) {
                     }
                 }
                 env.classes.insert(name.clone(), info);
-                for member in &body.statements {
-                    let (field, annotation, value) = match &member.node {
-                        Stmt::Declaration {
-                            name,
-                            annotation,
-                            value,
-                            ..
-                        }
-                        | Stmt::Field {
-                            name,
-                            annotation,
-                            value,
-                            ..
-                        } => (name, annotation, value),
-                        _ => continue,
-                    };
-                    if annotation.is_none() {
-                        let mut field_env = env.clone();
-                        field_env.variables.insert("self".into(), name.clone());
-                        let ty = inferred_expr_type(value, &field_env);
-                        if let Some(info) = env.classes.get_mut(name) {
-                            info.fields.insert(field.clone(), ty);
-                        }
-                    }
-                }
-                collect_typed_ir_declarations(body, env);
-            }
-            Stmt::If {
-                then_branch,
-                else_branch,
-                ..
-            } => {
-                collect_typed_ir_declarations(then_branch, env);
-                if let Some(else_branch) = else_branch {
-                    collect_typed_ir_declarations(else_branch, env);
-                }
-            }
-            Stmt::While {
-                body, else_branch, ..
-            } => {
-                collect_typed_ir_declarations(body, env);
-                if let Some(else_branch) = else_branch {
-                    collect_typed_ir_declarations(else_branch, env);
-                }
-            }
-            Stmt::For { body, .. } => {
-                collect_typed_ir_declarations(body, env);
-            }
-            Stmt::TryCatch {
-                body, catch_body, ..
-            } => {
-                collect_typed_ir_declarations(body, env);
-                collect_typed_ir_declarations(catch_body, env);
             }
             _ => {}
+        }
+    }
+    for statement in &program.statements {
+        let Stmt::Class { name, body, .. } = &statement.node else {
+            continue;
+        };
+        for member in &body.statements {
+            let (field, annotation, value) = match &member.node {
+                Stmt::Declaration {
+                    name,
+                    annotation,
+                    value,
+                    ..
+                }
+                | Stmt::Field {
+                    name,
+                    annotation,
+                    value,
+                    ..
+                } => (name, annotation, value),
+                _ => continue,
+            };
+            if annotation.is_none() {
+                let mut field_env = env.clone();
+                field_env.variables.insert("self".into(), name.clone());
+                let ty = inferred_expr_type(value, &field_env);
+                if let Some(info) = env.classes.get_mut(name) {
+                    info.fields.insert(field.clone(), ty);
+                }
+            }
         }
     }
 }
 
 fn typed_ir_program(program: &Program) -> JsonValue {
     let mut env = TypedIrEnv::default();
-    collect_typed_ir_declarations(program, &mut env);
     let nodes = typed_ir_block(program, &mut env, true, None);
     obj(vec![("nodes", JsonValue::Array(nodes))])
 }
@@ -289,6 +271,10 @@ fn typed_ir_block(
     top_level: bool,
     self_class: Option<&str>,
 ) -> Vec<JsonValue> {
+    // Declarations at this level are visible throughout the
+    // block (forward references included) and nowhere else:
+    // nested bodies clone `env` before their own block collects.
+    collect_typed_ir_declarations(program, env);
     let mut nodes = Vec::new();
     for statement in &program.statements {
         nodes.push(typed_ir_statement(statement, env, top_level, self_class));
@@ -714,6 +700,16 @@ fn inferred_expr_type(expression: &Spanned<Expr>, env: &TypedIrEnv) -> String {
                         "bool".into()
                     } else {
                         "unknown".into()
+                    }
+                }
+                BinaryOp::Add if left_ty.starts_with("list<") && right_ty.starts_with("list<") => {
+                    // List concatenation carries its element type,
+                    // mirroring the static checker; mixed element
+                    // types widen to list<any>.
+                    if left_ty == right_ty {
+                        left_ty
+                    } else {
+                        "list<any>".into()
                     }
                 }
                 BinaryOp::Add if left_ty == right_ty && left_ty != "unknown" => left_ty,
@@ -1292,6 +1288,7 @@ fn classify_error(message: &str) -> (&'static str, Option<usize>, Option<usize>)
     } else if message.starts_with("expected ")
         || message.starts_with("unexpected token")
         || message.starts_with("invalid ")
+        || message.contains("is not supported yet")
         || message.contains("expects an expression")
         || message.contains("expects '")
     {
@@ -1299,19 +1296,29 @@ fn classify_error(message: &str) -> (&'static str, Option<usize>, Option<usize>)
     } else {
         "ZEPA-LEX-001"
     };
-    let (line, column) = message
-        .split_once(" at ")
-        .and_then(|(_, location)| location.split_once(':'))
-        .map(|(line, column)| {
-            (
-                line.parse::<usize>().ok(),
-                column
-                    .split(':')
-                    .next()
-                    .and_then(|value| value.parse::<usize>().ok()),
-            )
-        })
-        .unwrap_or((None, None));
+    // Block-level parser messages carry `... at line N` (no
+    // column); expression messages carry `... at L:C`. Parse the
+    // LAST ` at ` so message text containing " at " cannot shadow
+    // the real span, and surface the line for the block form
+    // instead of null/null (lib.rs parse_diagnostic parity).
+    let (line, column) = match message.rsplit_once(" at ") {
+        Some((_, location)) => {
+            if let Some(line) = location.strip_prefix("line ") {
+                (line.trim().parse::<usize>().ok(), None)
+            } else if let Some((line, column)) = location.split_once(':') {
+                (
+                    line.parse::<usize>().ok(),
+                    column
+                        .split([':', ' '])
+                        .next()
+                        .and_then(|value| value.parse::<usize>().ok()),
+                )
+            } else {
+                (None, None)
+            }
+        }
+        None => (None, None),
+    };
     (code, line, column)
 }
 
@@ -1491,6 +1498,75 @@ mod tests {
         ] {
             assert_eq!(lookup(name), Some(expected), "inferred type for {name}");
         }
+    }
+
+    #[test]
+    fn typed_ir_local_declarations_do_not_leak() {
+        // Function-local class/function declarations are scoped
+        // to their defining body in typed IR, matching evaluator
+        // registration: usable inside (forward references
+        // included), unknown outside, and a same-named local
+        // does not overwrite the top-level declaration.
+        let source = "class Box:\n    let value: number = 1\nfn make() -> number:\n    class Local:\n        let item: text = \"x\"\n    fn helper() -> text:\n        return \"y\"\n    let inside = new(\"Local\")\n    let text_value = inside.item\n    let helped = helper()\n    return 1\nlet leaked_class = new(\"Local\")\nlet leaked_fn = helper()\nlet outer = new(\"Box\")\nlet outer_value = outer.value\nlet joined = [1] + [2]\nlet mixed_join = [1] + [\"x\"]\n";
+        let program = crate::ast::parse_program(source).expect("parse");
+        let artifact = typed_ir_program(&program);
+        fn collect(node: &serde_json::Value, out: &mut Vec<(String, String)>) {
+            match node {
+                serde_json::Value::Object(fields) => {
+                    if let (Some(name), Some(ty)) = (
+                        fields.get("name").and_then(|v| v.as_str()),
+                        fields.get("inferred_type").and_then(|v| v.as_str()),
+                    ) {
+                        out.push((name.to_string(), ty.to_string()));
+                    }
+                    for value in fields.values() {
+                        collect(value, out);
+                    }
+                }
+                serde_json::Value::Array(items) => {
+                    for item in items {
+                        collect(item, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut found = Vec::new();
+        collect(&artifact, &mut found);
+        let lookup = |name: &str| {
+            found
+                .iter()
+                .find(|(found_name, _)| found_name == name)
+                .map(|(_, ty)| ty.as_str())
+        };
+        for (name, expected) in [
+            ("inside", "Local"),
+            ("text_value", "text"),
+            ("helped", "text"),
+            ("leaked_class", "unknown"),
+            ("leaked_fn", "unknown"),
+            ("outer", "Box"),
+            ("outer_value", "number"),
+            ("joined", "list<number>"),
+            ("mixed_join", "list<any>"),
+        ] {
+            assert_eq!(lookup(name), Some(expected), "inferred type for {name}");
+        }
+    }
+
+    #[test]
+    fn diagnostics_span_parity_block_and_expression_forms() {
+        // Block messages carry `at line N` (line only);
+        // expression messages carry `at L:C`. Both must surface
+        // instead of null spans.
+        assert_eq!(
+            classify_error("for/else is not supported yet (pending spec decision) at line 3"),
+            ("ZEPA-SYNTAX-001", Some(3), None)
+        );
+        assert_eq!(
+            classify_error("unexpected token after expression at 2:9"),
+            ("ZEPA-SYNTAX-001", Some(2), Some(9))
+        );
     }
 
     #[test]

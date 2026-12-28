@@ -1,0 +1,4 @@
+fn pair<T, U>(left: T, right: U) -> T:
+    return left
+
+let result = pair<number>(1, "x")

@@ -152,6 +152,13 @@ _BUILTIN_SPECS = {
     "db_exec": (3, "zepa_db_exec(bi_args[0], bi_args[1], bi_args[2])"),
     "db_query": (3, "zepa_db_query(bi_args[0], bi_args[1], bi_args[2])"),
     "db_close": (1, "zepa_db_close(bi_args[0])"),
+    # Guest assert (mega-12 M5 slice): seed VM (vm.zp) and Rust both
+    # accept assert(cond[, message]); both C backends rejected it
+    # unknown_function, so a seed-built binary could not run the
+    # guest *_test.zp corpus the seed `test` command accepts. Arity
+    # here is the 2-arg form; argc==1 is special-cased at dispatch
+    # (like range) and other argc fails with the seed VM message.
+    "assert": (2, "assert_builtin(bi_args[0], bi_args[1])"),
 }
 
 
@@ -935,6 +942,14 @@ def emit_c(program, out_path):
     lines.append("  return out;")
     lines.append("}")
     lines.append("")
+    # assert truthiness mirrors seed VM vm_assert_truthy exactly
+    # (none/false/"false"/0/empty text/empty list are falsy; empty
+    # map stays truthy as in the VM -- declared divergence from the
+    # Rust Value::truthy, which also makes "false" truthy). Failure
+    # raises through zepa_fail so try/catch sees the same message
+    # as the seed VM: "<message>: expected true, got <value>".
+    lines.append("static int assert_truthy(value *v) { if (v->kind == VK_NONE) return 0; if (v->kind == VK_BOOL) return strcmp(v->str ? v->str : \"\", \"true\") == 0; if (v->kind == VK_NUM) return strtod(v->str ? v->str : \"0\", NULL) != 0; if (v->kind == VK_STR) return v->str != NULL && v->str[0] != 0 && strcmp(v->str, \"false\") != 0; if (v->kind == VK_LIST) return v->count > 0; return 1; }")
+    lines.append("static value *assert_builtin(value *v, value *message) { if (assert_truthy(v)) return vnone(); const char *text = \"assertion failed\"; if (message != NULL) { if (message->kind != VK_STR) zepa_fail(\"assert expects message as text\"); text = message->str ? message->str : \"\"; } char *shown = fmt(v); size_t n = strlen(text) + strlen(shown) + 32; char *buffer = (char *)malloc(n); if (buffer == NULL) zepa_fail(\"assertion failed\"); snprintf(buffer, n, \"%s: expected true, got %s\", text, shown); free(shown); zepa_fail(buffer); return vnone(); }")
     lines.append("static value *abs_value(value *v) { if (v->kind != VK_NUM) zepa_fail(\"abs expects a number\"); int32_t n = to_int(v->str ? v->str : \"0\"); return vnum(from_int(n < 0 ? -n : n)); }")
     lines.append("static value *len_value(value *v) { if (v->kind == VK_LIST || v->kind == VK_MAP) return vnum(from_int(v->count)); if (v->kind == VK_STR) { const unsigned char *p = (const unsigned char *)(v->str ? v->str : \"\"); int32_t chars = 0; while (*p != 0) { if ((*p & 0xC0) != 0x80) chars++; p++; } return vnum(from_int(chars)); } zepa_fail(\"len expects text, list, or map\"); return vnone(); }")
     lines.append("static value *map_get_builtin(value *map, value *key) { if (map->kind != VK_MAP) zepa_fail(\"map_get expects a map\"); int idx = map_find(map, key->str ? key->str : \"\"); if (idx < 0) return vnone(); return map->vals[idx]; }")
@@ -2281,7 +2296,12 @@ def emit_c(program, out_path):
                 lines.append("  exit(1);")
             elif builtin is not None:
                 arity, body = builtin
-                if name == "range" and argc == 1:
+                if name == "assert" and argc == 1:
+                    lines.append("  push(&st, assert_builtin(pop(&st), NULL));")
+                elif name == "assert" and argc != 2:
+                    lines.append(
+                        f'  zepa_fail("assert expects one or two arguments, got {argc}");')
+                elif name == "range" and argc == 1:
                     lines.append("  {")
                     lines.append("    value *bi_args[1];")
                     lines.append("    bi_args[0] = pop(&st);")

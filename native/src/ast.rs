@@ -1600,6 +1600,24 @@ fn parse_block(
                 if binding.trim().is_empty() {
                     return Err(format!("for binding is missing at line {line_number}"));
                 }
+                // for/else has no spec decision yet (LANG-021
+                // covers while/else only; see
+                // docs/FOR_ELSE_DECISION_EN.md). An `else:` at
+                // the for indent can only belong to this loop —
+                // an enclosing if/while else sits at that
+                // statement's own, smaller indent — so name the
+                // construct and its line instead of letting the
+                // clause fall through to a generic unexpected-
+                // else error at the wrong span.
+                if *cursor < lines.len()
+                    && lines[*cursor].indent == indent
+                    && lines[*cursor].text == "else:"
+                {
+                    return Err(format!(
+                        "for/else is not supported yet (pending spec decision) at line {}",
+                        lines[*cursor].number
+                    ));
+                }
                 let statement = Stmt::For {
                     binding: binding.trim().to_string(),
                     iterable: parse_expression(iterable.trim())?,
@@ -2309,7 +2327,22 @@ mod tests {
         // closed with a diagnostic rather than parse silently.
         let error = parse_program("for item in [1]:\n    say item\nelse:\n    say \"done\"\n")
             .expect_err("for/else must not parse yet");
-        assert!(!error.is_empty());
+        assert_eq!(
+            error,
+            "for/else is not supported yet (pending spec decision) at line 3"
+        );
+        // An enclosing while/else is unaffected: its else sits
+        // at the while indent, below the inner for.
+        parse_program(
+            "while ready:\n    for item in [1]:\n        say item\n    break\nelse:\n    say \"done\"\n",
+        )
+        .expect("while/else around a for loop should parse");
+        // Nested for/else reports the inner else line.
+        let error = parse_program(
+            "for outer in [1]:\n    for inner in [2]:\n        say inner\n    else:\n        say \"done\"\n",
+        )
+        .expect_err("nested for/else must not parse yet");
+        assert!(error.ends_with("at line 4"), "{error}");
     }
 
     #[test]

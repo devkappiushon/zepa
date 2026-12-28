@@ -2,7 +2,7 @@
 
 **စစ်ဆေး/Update သည့်နေ့:** 2026-12-23
 **Repository:** [hidecard/zepa](https://github.com/hidecard/zepa)
-**Latest release:** [v2.13.0](https://github.com/hidecard/zepa/releases/tag/v2.13.0); B4 certification earned under Zap (v2.11.19), B4 re-earned CI #1231/#1257 20/20 (CI #1173/#1178 runner cancellations); `self_hosted=false`
+**Latest release:** [v2.13.0](https://github.com/hidecard/zepa/releases/tag/v2.13.0) (Latest, published 2026-12-26, 18 assets); registry 10 official packages live (signing pending), Studio catalog 19 entries (not installable count); B4 status (literal): B4 acceptance-contract certified; last full-evidence CI #1303 passed 20/20 on 2026-12-27 (pre-mega-9 master `6a471fa`); mega-9/mega-10 changes are NOT yet B4-verified (CI #1317 pending at last check); shipped CLI is the Rust reference (`self_hosted=false`).
 **Current branch:** `master`
 **Bootstrap stage:** B4 certified (acceptance-contract scope; production ownership beyond contract remains open)
 

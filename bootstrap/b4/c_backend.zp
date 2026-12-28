@@ -184,6 +184,15 @@ export fn c_backend_emit_header():
     lines = append(lines, "static long zepa_write_file(long path, long content) { const char *name = zepa_is_string(path) ? zepa_string_get(path) : \"\"; FILE *fh = fopen(name, \"wb\"); if (fh == NULL) return 0; if (zepa_is_string(content)) fputs(zepa_string_get(content), fh); fclose(fh); return 1; }")
     lines = append(lines, "static long zepa_file_exists(long path) { const char *name = zepa_is_string(path) ? zepa_string_get(path) : \"\"; FILE *fh = fopen(name, \"rb\"); if (fh == NULL) return 0; fclose(fh); return 1; }")
     lines = append(lines, "static long zepa_diagnostic(long code, long message) { char buffer[256]; const char *code_text = zepa_is_string(code) ? zepa_string_get(code) : \"ZEPA-DIAG-000\"; const char *message_text = zepa_is_string(message) ? zepa_string_get(message) : \"\"; snprintf(buffer, sizeof(buffer), \"%s %s\", code_text, message_text); return zepa_string_new(buffer); }")
+    # Guest assert (mega-12 M5 slice): truthiness mirrors seed VM
+    # vm_assert_truthy (0/false/none, empty or "false" text, empty list
+    # are falsy). Owned values are bare longs, so false/none/0 share 0
+    # and a small number can alias a list/string handle -- the same
+    # pre-existing representation limit len/abs already live with; the
+    # failure text therefore shows "false" for 0. Message type is
+    # checked only on failure, exactly as in vm.zp.
+    lines = append(lines, "static int zepa_assert_truthy(long value) { if (value == 0) return 0; if (zepa_is_string(value)) { const char *text = zepa_string_get(value); return text[0] != 0 && strcmp(text, \"false\") != 0; } if (zepa_is_list(value)) return zepa_list_len(value) > 0; return 1; }")
+    lines = append(lines, "static long zepa_assert(long value, long message, int has_message) { if (zepa_assert_truthy(value)) return 0; const char *text = \"assertion failed\"; if (has_message) { if (!zepa_is_string(message)) zepa_fail(\"assert expects message as text\"); text = zepa_string_get(message); } char buffer[512]; if (zepa_is_string(value)) snprintf(buffer, sizeof(buffer), \"%s: expected true, got %s\", text, zepa_string_get(value)); else if (zepa_is_list(value)) snprintf(buffer, sizeof(buffer), \"%s: expected true, got []\", text); else if (value == 0) snprintf(buffer, sizeof(buffer), \"%s: expected true, got false\", text); else snprintf(buffer, sizeof(buffer), \"%s: expected true, got %ld\", text, value); zepa_fail(buffer); return 0; }")
     lines = append(lines, "static const char *zepa_text(long value) { return zepa_is_string(value) ? zepa_string_get(value) : \"\"; }")
     lines = append(lines, "static long zepa_starts_with(long value, long part) { return strncmp(zepa_text(value), zepa_text(part), strlen(zepa_text(part))) == 0; }")
     lines = append(lines, "static long zepa_ends_with(long value, long part) { size_t sl = strlen(zepa_text(value)); size_t pl = strlen(zepa_text(part)); if (pl > sl) return 0; return strcmp(zepa_text(value) + sl - pl, zepa_text(part)) == 0; }")
@@ -567,7 +576,7 @@ export fn c_backend_find_function_binding(bytecode, binding, index):
     return c_backend_find_function_binding(bytecode, binding, index + 1)
 
 export fn c_backend_builtin_manifest():
-    return ["abs", "argc", "argv", "async", "await", "char_at", "contains", "diagnostic", "ends_with", "equal", "error", "exit", "error_message", "exists", "from_json", "has_key", "identity", "is_error", "is_none", "is_some", "join", "json", "keys", "len", "len_str", "map_get", "map_set", "none", "option_is_none", "option_is_some", "option_unwrap_or", "push", "range", "read_file", "read_text", "replace", "reverse", "some", "sort", "split", "starts_with", "str", "int", "substring", "trim", "type", "unwrap", "values", "write_file", "write_text", "sha256", "hmac_sha256", "hmac_sha256_base64url", "base64url_encode", "base64url_decode", "constant_time_equals", "db_open", "db_exec", "db_query", "db_close"]
+    return ["abs", "argc", "assert", "argv", "async", "await", "char_at", "contains", "diagnostic", "ends_with", "equal", "error", "exit", "error_message", "exists", "from_json", "has_key", "identity", "is_error", "is_none", "is_some", "join", "json", "keys", "len", "len_str", "map_get", "map_set", "none", "option_is_none", "option_is_some", "option_unwrap_or", "push", "range", "read_file", "read_text", "replace", "reverse", "some", "sort", "split", "starts_with", "str", "int", "substring", "trim", "type", "unwrap", "values", "write_file", "write_text", "sha256", "hmac_sha256", "hmac_sha256_base64url", "base64url_encode", "base64url_decode", "constant_time_equals", "db_open", "db_exec", "db_query", "db_close"]
 
 export fn c_backend_builtin_arity(name):
     if name == "argc" or name == "argv" or name == "none":
@@ -576,7 +585,7 @@ export fn c_backend_builtin_arity(name):
         return 3
     if name == "hmac_sha256" or name == "hmac_sha256_base64url" or name == "constant_time_equals":
         return 2
-    if name == "sha256" or name == "base64url_encode" or name == "base64url_decode":
+    if name == "assert" or name == "sha256" or name == "base64url_encode" or name == "base64url_decode":
         return 1
     if name == "char_at" or name == "contains" or name == "ends_with" or name == "equal" or name == "has_key" or name == "join" or name == "option_unwrap_or" or name == "push" or name == "range" or name == "split" or name == "starts_with" or name == "write_file" or name == "write_text" or name == "diagnostic" or name == "map_get":
         return 2
@@ -587,7 +596,20 @@ export fn c_backend_builtin_arity(name):
 export fn c_backend_builtin_supported(name):
     return c_backend_builtin_arity(name) >= 0
 
+# assert(cond[, message]) is the one variable-arity builtin (seed VM
+# vm.zp + Rust evaluator both accept 1-2 args). builtin_arity reports
+# its minimum (1) so supported() stays true; arity_ok is the exact
+# emit-time check and every other builtin keeps fixed arity.
+export fn c_backend_builtin_arity_ok(name, argc):
+    if name == "assert":
+        return argc == 1 or argc == 2
+    return argc == c_backend_builtin_arity(name)
+
 export fn c_backend_emit_builtin_call(name, argc):
+    if name == "assert":
+        if argc == 1:
+            return ["{ long value = zepa_pop(); zepa_push(zepa_assert(value, 0, 0)); }"]
+        return ["{ long message = zepa_pop(); long value = zepa_pop(); zepa_push(zepa_assert(value, message, 1)); }"]
     if name == "str":
         return ["{ long value = zepa_pop(); zepa_push(zepa_str_value(value)); }"]
     if name == "int":
@@ -868,7 +890,7 @@ export fn c_backend_emit(bytecode):
                 lines = append(lines, "    zepa_store(" + json(instruction["binding"]) + ", zepa_closure_new(" + str(len(captures)) + ", zepa_capture_values)); }")
             lines = append(lines, "  goto zepa_label_" + str(instruction["end"]) + ";")
         if op == "call" and c_backend_builtin_supported(instruction["name"]):
-            if instruction["argc"] != c_backend_builtin_arity(instruction["name"]):
+            if not c_backend_builtin_arity_ok(instruction["name"], instruction["argc"]):
                 return {"error": "arity_mismatch_builtin:" + instruction["name"], "lines": [], "ownership": "zepa", "reference_owner": "zepa", "status": "rejected"}
             for line in c_backend_emit_builtin_call(instruction["name"], instruction["argc"]):
                 lines = append(lines, "  " + line)

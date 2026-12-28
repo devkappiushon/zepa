@@ -1,0 +1,4 @@
+fn plain(value: number) -> number:
+    return value
+
+let result = plain<number>(1)

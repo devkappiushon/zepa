@@ -6,6 +6,8 @@
 
 **English** · [မြန်မာ](README_MM.md) · [Documentation hub (EN)](docs/DOCUMENTATION_NAVIGATION_EN.md) · [Documentation hub (MM)](docs/DOCUMENTATION_NAVIGATION_MM.md) · [Language guide](docs/LEARN_ZEPA_EN.md) · [Roadmap](docs/ROADMAP.md) · [Contributors](docs/CONTRIBUTORS.md)
 
+> **Announcement:** [v2.13.0 release notes](https://github.com/hidecard/zepa/releases/tag/v2.13.0) · [Discussion #28](https://github.com/hidecard/zepa/discussions/28)
+
 Zepa is a readable, AI-native programming language with a standalone native CLI and runtime. It is designed so people and AI coding tools can read, write, check, format, and test the same `.zp` source with clear diagnostics.
 
 Zepa was formerly named **Zap**. Source files still use the `.zp` extension, and legacy `zap.toml`, `zap.lock`, and `ZAP_*` environment names remain readable as fallbacks; see [CHANGELOG.md](CHANGELOG.md).
@@ -34,7 +36,7 @@ Zepa was formerly named **Zap**. Source files still use the `.zp` extension, and
 | Project files | `zepa.toml`, `zepa.lock` (legacy `zap.toml` / `zap.lock` still readable) |
 | Runtime | Standalone native CLI/runtime; no Python, Node.js, or Rust runtime is required to run Zepa programs |
 | Release platforms | Linux x86_64, Windows x86_64, macOS ARM64 |
-| Bootstrap stage | **B4 certified (acceptance-contract scope)** — re-earned under the Zepa name on 2026-12-25 (full-evidence CI #1231, master `32e80f9`, 20/20 jobs; the Windows bootstrap job was skipped by design) |
+| Bootstrap stage | B4 full-evidence rerun pending on current master; previous certification does not cover current master; self_hosted=false |
 | Reference implementation | Rust native CLI/runtime remains the owner of complete semantics (`self_hosted=false`) |
 | License | MIT |
 

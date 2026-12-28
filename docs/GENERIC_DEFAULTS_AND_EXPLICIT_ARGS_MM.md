@@ -1,0 +1,58 @@
+# Generic default နှင့် explicit type argument — ဆုံးဖြတ်ချက် မှတ်တမ်း
+
+အခြေအနေ: explicit argument ကို implement လုပ်ပြီး (mega-12 static
+parity); generic default ကို **မလုပ်သေး**၊ owner ဆုံးဖြတ်ချက် စောင့်နေ။
+`self_hosted=false` မပြောင်းပါ။
+
+## Explicit type argument (implement လုပ်ပြီး)
+
+`identity<number>(42)` နှင့် `box.id<text>("s")` ကို Rust parser
+(AST `type_args`)၊ owned parser၊ typed IR နှင့် mega-12 မှစ၍ Rust
+static checker က လက်ခံသည်။ အရင်က static checker သည် `(` ရှေ့တွင်
+callee name အလွတ်တွေ့ပြီး validation ကို လုံးဝ ကျော်သွားခဲ့သည်။
+
+စည်းမျဉ်းများ (owned typechecker `bootstrap/b2/typecheck.zp` နှင့် တူ):
+
+- Explicit list က substitution ကို အရင် pin လုပ်သည်; argument
+  inference က သဘောတူရမည်။ `identity<text>(42)` သည်
+  `argument 'value' for 'identity' expects text, got number`။
+- List တွင် declared parameter အားလုံး တစ်ကြိမ်စီ ပါရမည်:
+  `function 'pair' expects 2 type arguments, got 1`။ Partial list ကို
+  generic default ဆုံးဖြတ်သည်အထိ reject လုပ်ထားသည်။
+- Non-generic callee တွင် explicit argument သည် arity error:
+  `function 'plain' expects 0 type arguments, got 1`။
+- Explicit argument တိုင်းသည် ရေးလို့ရသော annotation ဖြစ်ရမည်;
+  မဟုတ်လျှင် `unknown type annotation '<name>'`။ Class name သည်
+  annotation အဖြစ် မရေးရသေးသောကြောင့် `identity<Point>(p)` ကိုလည်း
+  reject လုပ်သည်။
+- Pin လုပ်ထားသော return type သည် let/return/argument checking ထဲ
+  စီးဝင်သည်။ Diagnostic သည် callee name ၏ line/column ကို ညွှန်သည်။
+
+Fixture များ: `explicit_generic_call.zp` (valid)၊
+`explicit_generic_conflict.zp`၊ `explicit_generic_arity.zp`၊
+`explicit_generic_non_generic.zp` (typecheck fixture folder ထဲ)။
+Gate: `scripts/bootstrap/verify_b1_frontend_parity.sh`။
+
+## Generic default (ဆုံးဖြတ်ချက်လိုသည်၊ မလုပ်သေး)
+
+`fn f<T = number>(value: T) -> T:` ကို surface အားလုံး (Rust၊ owned၊
+Python) တွင် `invalid generic type parameter 'T = number'` ဖြင့်
+reject လုပ်သည်။ Fixture: `generic_default_deferred.zp`။
+
+Owner က default ကို ခွင့်ပြုလျှင် အကြံပြု semantics:
+
+1. နောက်ဆုံးပိုင်းသာ: default ရှိသော parameter နောက်တွင် ရှိသမျှ
+   parameter အားလုံး default ရှိရမည်။
+2. Default သည် ရေးလို့ရသော annotation ဖြစ်ပြီး ရှေ့ parameter များကိုသာ
+   ရည်ညွှန်းနိုင်သည် (`<T, U = list<T>>` valid)။
+3. Explicit partial list သည် ဘယ်မှ ညာသို့ ဖြည့်ပြီး ကျန်တာကို
+   default က ဖြည့်သည်။
+4. Argument က parameter ကို ဆုံးဖြတ်ပေးလျှင် inference က default
+   ထက် ဦးစားပေးသည်; default သည် inference မဆုံးဖြတ်နိုင်မှသာ
+   သက်ရောက်သည်။
+5. AST JSON တွင် `type_defaults` ထည့်ရမည်; typed IR၊ LSP၊ owned
+   parser/b2၊ Python host အားလုံး တစ်ပြိုင်နက် လုပ်ပြီး B4
+   full-evidence ပြန် run ရမည်။
+
+ဆုံးဖြတ်ချက်မချမီ default နှင့် partial explicit list သည် အထက်ပါ
+diagnostic များဖြင့် fail-closed ဖြစ်သည် — တိတ်တဆိတ် ignore မလုပ်ပါ။

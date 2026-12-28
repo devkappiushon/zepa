@@ -10,6 +10,9 @@
 
 ## [Unreleased]
 
+### Self-hosting M5 slice (mega-12, local)
+- Guest `assert(cond[, message])` ကို C backend နှစ်ခုလုံး (Python reference နှင့် Zepa-owned `bootstrap/b4/c_backend.zp`, builtin manifest parity 61) တွင် emit လုပ်နိုင်ပြီ၊ seed-VM truthiness နှင့် failure message အတိုင်း၊ gate `scripts/bootstrap/verify_b4_c_backend_assert.sh`။ M5 self-build BLOCKED ဆက် (seed-chain C emission, exec, list_dir)၊ `self_hosted=false`။
+
 ### P0 release hygiene
 - `scripts/bootstrap/assert_clean_repo_root.sh` CI assertion အသစ်ထည့်ပြီး bootstrap verifier အစုအလေးတစ်ခုကို success path နှင့် forced-failure path နှစ်မျိုးလုံးဖြင့် run ပြီး EXIT ပြီနောက် `$ROOT_DIR` scratch artifact ကျန်ရှိနေပါက nonzero ဖြင့် fail လုပ်သည်။ ၎င်းသည် TODO.md ၏ "temporary file cleanup via trap + CI assertion" P0 follow-up ကို ပိတ်ပြီး missing-trap bug class အတွက် deterministic regression gate တစ်ခု ပေးသည်။
 - `bootstrap-clean-repo-test` Makefile target အသစ်ထည့်ပြီး `make test` ထဲသို့ ချိတ်ဆက်ထားသည်။

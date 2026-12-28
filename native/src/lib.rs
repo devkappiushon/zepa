@@ -1863,6 +1863,122 @@ fn qualified_static_signature<'a>(
     None
 }
 
+/// Byte ranges of explicit type-argument lists (`<...>` in
+/// `name<...>(` / `box.id<...>(`), outermost span only, so
+/// comparison/operator scans can tell them from `<`/`>`.
+fn explicit_type_arg_ranges(value: &str) -> Vec<(usize, usize)> {
+    let bytes = value.as_bytes();
+    let mut ranges = Vec::new();
+    let mut index = 0usize;
+    let mut quote = None;
+    while index < bytes.len() {
+        let ch = bytes[index] as char;
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            }
+            index += 1;
+            continue;
+        }
+        if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+            index += 1;
+            continue;
+        }
+        if ch == '<'
+            && index > 0
+            && (bytes[index - 1].is_ascii_alphanumeric() || bytes[index - 1] == b'_')
+        {
+            let mut depth = 0i32;
+            let mut cursor = index;
+            while cursor < bytes.len() {
+                match bytes[cursor] {
+                    b'<' => depth += 1,
+                    b'>' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    b'(' | b')' | b'[' | b']' | b'{' | b'}' | b';' => break,
+                    _ => {}
+                }
+                cursor += 1;
+            }
+            if depth == 0
+                && cursor < bytes.len()
+                && bytes[cursor] == b'>'
+                && value[cursor + 1..].trim_start().starts_with('(')
+                && split_type_args(&value[index + 1..cursor]).is_some()
+            {
+                ranges.push((index, cursor));
+                index = cursor + 1;
+                continue;
+            }
+        }
+        index += 1;
+    }
+    ranges
+}
+
+/// Split an explicit generic callee (`identity<number>`,
+/// `box.id<text>`) into the plain callee and its type arguments.
+/// `None` type arguments means an ordinary call; a malformed
+/// `<...>` tail is not a callee this checker recognizes, so the
+/// whole text stays the name (and simply finds no signature),
+/// mirroring the AST parser's speculative scan: only a
+/// well-formed type-argument list before the call parens commits.
+fn split_explicit_callee(callee: &str) -> (&str, Option<Vec<String>>) {
+    let callee = callee.trim();
+    let Some(open) = callee.find('<') else {
+        return (callee, None);
+    };
+    let base = callee[..open].trim();
+    if base.is_empty() || !callee.ends_with('>') || base.contains(char::is_whitespace) {
+        return (callee, None);
+    }
+    match split_type_args(&callee[open + 1..callee.len() - 1]) {
+        Some(args) => (
+            base,
+            Some(
+                args.iter()
+                    .map(|arg| arg.chars().filter(|ch| !ch.is_whitespace()).collect())
+                    .collect(),
+            ),
+        ),
+        None => (callee, None),
+    }
+}
+
+/// Seed generic bindings from explicit type arguments
+/// (`identity<number>(42)`), mirroring the owned typechecker
+/// (bootstrap/b2/typecheck.zp): the explicit list must name every
+/// declared parameter exactly once — partial lists stay rejected
+/// until generic defaults are decided — and each argument must be
+/// a writable annotation. Argument inference then has to agree
+/// with the pinned bindings instead of overriding them.
+fn explicit_type_bindings(
+    name: &str,
+    type_params: &[String],
+    explicit: &[String],
+) -> Result<HashMap<String, String>, String> {
+    if explicit.len() != type_params.len() {
+        return Err(format!(
+            "function '{name}' expects {} type arguments, got {}",
+            type_params.len(),
+            explicit.len()
+        ));
+    }
+    let mut bindings = HashMap::new();
+    for (parameter, actual) in type_params.iter().zip(explicit.iter()) {
+        if !is_allowed_annotation(actual) {
+            return Err(format!("unknown type annotation '{actual}'"));
+        }
+        bindings.insert(parameter.clone(), actual.clone());
+    }
+    Ok(bindings)
+}
+
 /// Return type of a call against a known signature, substituting
 /// generic type parameters from the argument types. `skip_self`
 /// drops a leading `self` parameter for method calls.
@@ -1872,10 +1988,14 @@ fn static_call_return_type(
     skip_self: bool,
     vars: &HashMap<String, String>,
     signatures: &HashMap<String, StaticSignature>,
+    explicit: Option<&[String]>,
 ) -> Option<String> {
     let return_annotation = signature.return_annotation.as_deref()?;
     if signature.type_params.is_empty() {
-        return Some(return_annotation.to_string());
+        // Explicit type arguments on a non-generic callee are an
+        // arity error at the diagnostic surface; here the call
+        // simply has no trustworthy static type.
+        return explicit.is_none().then(|| return_annotation.to_string());
     }
     let params = if skip_self
         && signature
@@ -1887,8 +2007,12 @@ fn static_call_return_type(
     } else {
         &signature.params[..]
     };
+    let seed = match explicit {
+        Some(explicit) => explicit_type_bindings("", &signature.type_params, explicit).ok()?,
+        None => HashMap::new(),
+    };
     let bindings =
-        infer_static_call_bindings(args, params, &signature.type_params, vars, signatures)?;
+        infer_static_call_bindings(args, params, &signature.type_params, vars, signatures, seed)?;
     if !signature
         .type_params
         .iter()
@@ -1902,10 +2026,18 @@ fn static_call_return_type(
 fn validate_function_signatures(source: &str, file: &Path) -> Result<(), String> {
     for (index, line) in source.lines().enumerate() {
         let trimmed = line.trim();
+        // Diagnostics point at the header itself, not column 1:
+        // a method header is indented, and pinning 1:1-style
+        // columns made CLI JSON/LSP disagree with the source.
+        let column = line.len() - line.trim_start().len() + 1;
         if let Some(rest) = static_function_header_rest(trimmed) {
             let (name, type_params, params, return_annotation) = parse_static_function_header(rest)
                 .map_err(|error| {
-                    format!("SyntaxError at {}:{}: {error}", file.display(), index + 1)
+                    format!(
+                        "SyntaxError at {}:{}:{column}: {error}",
+                        file.display(),
+                        index + 1
+                    )
                 })?;
             let valid_annotation =
                 |annotation: &str| is_allowed_annotation_with_type_params(annotation, &type_params);
@@ -1913,7 +2045,7 @@ fn validate_function_signatures(source: &str, file: &Path) -> Result<(), String>
                 if let Some(annotation) = &param.annotation {
                     if !valid_annotation(annotation) {
                         return Err(format!(
-                            "TypeError at {}:{}: unknown type annotation '{}'",
+                            "TypeError at {}:{}:{column}: unknown type annotation '{}'",
                             file.display(),
                             index + 1,
                             annotation
@@ -1924,7 +2056,7 @@ fn validate_function_signatures(source: &str, file: &Path) -> Result<(), String>
             if let Some(annotation) = return_annotation {
                 if !valid_annotation(&annotation) {
                     return Err(format!(
-                        "TypeError at {}:{}: unknown return type annotation '{}'",
+                        "TypeError at {}:{}:{column}: unknown return type annotation '{}'",
                         file.display(),
                         index + 1,
                         annotation
@@ -2559,8 +2691,12 @@ fn static_expr_type_depth(
     }
     // Top-level comparison of two known, comparable types is
     // `bool` (`return 1 < 2` previously typed as `any` and was
-    // rejected). Angle brackets inside annotations/calls are at
-    // depth > 0 or fail the operand-type check.
+    // rejected). Angle brackets of an explicit generic call
+    // (`identity<number>(42)`, also nested `list<number>`) are
+    // type arguments, not comparisons: skipping their span lets
+    // the call branch below type the call, and a real comparison
+    // after it (`identity<number>(42) < 100`) still scans.
+    let type_arg_ranges = explicit_type_arg_ranges(value);
     {
         let mut depth = 0i32;
         let mut quote = None;
@@ -2583,7 +2719,11 @@ fn static_expr_type_depth(
             match ch {
                 '(' | '[' | '{' => depth += 1,
                 ')' | ']' | '}' => depth -= 1,
-                _ if depth == 0 => {
+                _ if depth == 0
+                    && !type_arg_ranges
+                        .iter()
+                        .any(|(start, end)| index >= *start && index <= *end) =>
+                {
                     for operator in ["==", "!=", "<=", ">=", "<", ">"] {
                         if value.is_char_boundary(index) && value[index..].starts_with(operator) {
                             let left = static_expr_type_depth(
@@ -2702,6 +2842,12 @@ fn static_expr_type_depth(
                 }
                 return None;
             }
+            // Explicit generic call (`identity<number>(42)`,
+            // `box.id<text>("s")`): the type arguments pin the
+            // substitution; without splitting them the callee
+            // text found no signature and the call typed as
+            // unknown, bypassing every downstream check.
+            let (name, explicit) = split_explicit_callee(name);
             if let Some((receiver, method)) = name.rsplit_once('.') {
                 // Method-call return inference (next-17 residual):
                 // resolve against the receiver's class when known,
@@ -2711,10 +2857,24 @@ fn static_expr_type_depth(
                 let signature = static_expr_type_depth(receiver, vars, signatures, expr_depth + 1)
                     .and_then(|class| qualified_static_signature(signatures, &class, method))
                     .or_else(|| signatures.get(method))?;
-                return static_call_return_type(signature, &args, true, vars, signatures);
+                return static_call_return_type(
+                    signature,
+                    &args,
+                    true,
+                    vars,
+                    signatures,
+                    explicit.as_deref(),
+                );
             }
             if let Some(signature) = signatures.get(name) {
-                return static_call_return_type(signature, &args, false, vars, signatures);
+                return static_call_return_type(
+                    signature,
+                    &args,
+                    false,
+                    vars,
+                    signatures,
+                    explicit.as_deref(),
+                );
             }
         }
     }
@@ -3000,8 +3160,10 @@ fn infer_static_call_bindings(
     type_params: &[String],
     vars: &HashMap<String, String>,
     signatures: &HashMap<String, StaticSignature>,
+    seed: HashMap<String, String>,
 ) -> Option<HashMap<String, String>> {
-    let mut bindings = HashMap::new();
+    let seeded = !seed.is_empty();
+    let mut bindings = seed;
     // Named arguments bind by parameter name, not position, so a
     // reordered generic call still infers the same substitution.
     let mapped = map_static_call_args(args, params).ok()?;
@@ -3025,6 +3187,14 @@ fn infer_static_call_bindings(
             continue;
         }
         if !infer_generic_substitution(expected, &actual, type_params, &mut bindings, 0) {
+            // With explicit type arguments every parameter is
+            // already pinned, so a disagreeing argument is the
+            // call validator's argument error against the pinned
+            // expectation, not an inconsistent substitution.
+            // Keep the pinned bindings and let that check report.
+            if seeded {
+                continue;
+            }
             return None;
         }
     }
@@ -3058,12 +3228,23 @@ fn validate_static_call(
     args: &[String],
     params: &[Param],
     type_params: &[String],
+    explicit: Option<&[String]>,
     vars: &HashMap<String, String>,
     signatures: &HashMap<String, StaticSignature>,
     file: &Path,
     line: usize,
     column: usize,
 ) -> Result<(), String> {
+    // Explicit type arguments pin the substitution first (owned
+    // typechecker parity, including its arity wording); argument
+    // inference below must agree or the argument check reports
+    // the pinned expectation. This also covers explicit
+    // arguments on a non-generic callee (expects 0).
+    let seed = match explicit {
+        Some(explicit) => explicit_type_bindings(name, type_params, explicit)
+            .map_err(|error| format!("TypeError at {}:{line}:{column}: {error}", file.display()))?,
+        None => HashMap::new(),
+    };
     let required = params
         .iter()
         .filter(|param| param.default.is_none())
@@ -3088,7 +3269,7 @@ fn validate_static_call(
             column
         )
     })?;
-    let bindings = infer_static_call_bindings(args, params, type_params, vars, signatures);
+    let bindings = infer_static_call_bindings(args, params, type_params, vars, signatures, seed);
     let bindings = if type_params.is_empty() {
         HashMap::new()
     } else {
@@ -3629,13 +3810,57 @@ fn validate_function_calls(
                 continue;
             }
             let prefix = &line[..open];
-            let name_start = prefix
+            // Explicit generic call: the callee ends in a
+            // type-argument list (`identity<number>(42)`,
+            // `box.id<text>("s")`), so the name sits before the
+            // matching '<', not before '('. Without this the
+            // scan found an empty name and explicit calls skipped
+            // validation entirely (arity, argument types, and
+            // the pinned substitution all unchecked).
+            let explicit = if prefix.trim_end().ends_with('>') {
+                let mut depth = 0i32;
+                let mut angle = None;
+                for (index, ch) in prefix.char_indices().rev() {
+                    match ch {
+                        '>' => depth += 1,
+                        '<' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                angle = Some(index);
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                angle.and_then(|angle| {
+                    split_type_args(&prefix[angle + 1..prefix.trim_end().len() - 1]).map(|args| {
+                        (
+                            angle,
+                            args.iter()
+                                .map(|arg| {
+                                    arg.chars()
+                                        .filter(|ch| !ch.is_whitespace())
+                                        .collect::<String>()
+                                })
+                                .collect::<Vec<String>>(),
+                        )
+                    })
+                })
+            } else {
+                None
+            };
+            let callee_end = explicit
+                .as_ref()
+                .map(|(angle, _)| *angle)
+                .unwrap_or(prefix.len());
+            let name_start = prefix[..callee_end]
                 .char_indices()
                 .rev()
                 .find(|(_, ch)| !ch.is_ascii_alphanumeric() && *ch != '_')
                 .map(|(index, _)| index + 1)
                 .unwrap_or(0);
-            let name = &prefix[name_start..];
+            let name = &prefix[name_start..callee_end];
             // A method call on a receiver of known class validates
             // against that class's method, not a same-named method
             // of another class (name-only collision).
@@ -3679,6 +3904,7 @@ fn validate_function_calls(
                         &args,
                         params,
                         &signature.type_params,
+                        explicit.as_ref().map(|(_, args)| args.as_slice()),
                         &vars,
                         &signatures,
                         file,
@@ -4216,6 +4442,136 @@ mod zepa_error_tests {
         let source = "fn load() -> result<number, text>:\n    return ok(7)\nfn describe(value: result<number, text>) -> text:\n    if is_ok(value):\n        return \"ok\"\n    return \"err\"\nlet checked: result<number, text> = load()\nassert(describe(checked) == \"ok\", \"result<number, text> signature must be accepted\")\nlet failed: result<number, text> = err(\"missing\")\nassert(describe(failed) == \"err\", \"error payload must match the second type argument\")\n";
         run_checked(source, Path::new("."))
             .expect("result<number, text> parameter and return annotations");
+    }
+
+    #[test]
+    fn explicit_generic_call_is_statically_validated() {
+        // Explicit type arguments pin the substitution in the
+        // Rust static checker (owned b2 parity). Previously the
+        // call scan found an empty callee name before '(' and
+        // explicit calls skipped validation entirely: conflicts,
+        // arity, and argument types all passed `zepa check`.
+        let valid = "fn identity<T>(value: T) -> T:\n    return value\nlet result: number = identity<number>(42)\nlet nested: list<number> = identity<list<number>>([1])\n";
+        validate_function_calls(valid, Path::new("main.zp"), &HashMap::new())
+            .expect("explicit generic call with agreeing argument");
+        // Pinned T=text against a number argument.
+        let conflict =
+            "fn identity<T>(value: T) -> T:\n    return value\nlet result = identity<text>(42)\n";
+        let error = validate_function_calls(conflict, Path::new("main.zp"), &HashMap::new())
+            .expect_err("explicit conflict must be rejected");
+        assert!(
+            error.contains("argument 'value' for 'identity' expects text, got number"),
+            "{error}"
+        );
+        assert!(error.contains(":3:14:"), "{error}");
+        // Partial explicit list: rejected until generic defaults
+        // are decided (docs/GENERIC_DEFAULTS_AND_EXPLICIT_ARGS_EN.md).
+        let partial = "fn pair<T, U>(left: T, right: U) -> T:\n    return left\nlet result = pair<number>(1, \"x\")\n";
+        let error = validate_function_calls(partial, Path::new("main.zp"), &HashMap::new())
+            .expect_err("partial explicit type arguments must be rejected");
+        assert!(
+            error.contains("function 'pair' expects 2 type arguments, got 1"),
+            "{error}"
+        );
+        // Explicit arguments on a non-generic callee expect 0.
+        let non_generic =
+            "fn plain(value: number) -> number:\n    return value\nlet result = plain<number>(1)\n";
+        let error = validate_function_calls(non_generic, Path::new("main.zp"), &HashMap::new())
+            .expect_err("explicit arguments on non-generic callee must be rejected");
+        assert!(
+            error.contains("function 'plain' expects 0 type arguments, got 1"),
+            "{error}"
+        );
+        // Unknown explicit type name.
+        let unknown =
+            "fn identity<T>(value: T) -> T:\n    return value\nlet result = identity<banana>(42)\n";
+        let error = validate_function_calls(unknown, Path::new("main.zp"), &HashMap::new())
+            .expect_err("unknown explicit type argument must be rejected");
+        assert!(
+            error.contains("unknown type annotation 'banana'"),
+            "{error}"
+        );
+        // The pinned return type flows into let checking.
+        let signatures = collect_static_signatures(
+            "fn identity<T>(value: T) -> T:\n    return value\n",
+            &HashMap::new(),
+        )
+        .expect("signatures");
+        assert_eq!(
+            static_expr_type("identity<number>(42)", &HashMap::new(), &signatures).as_deref(),
+            Some("number")
+        );
+        // A real comparison after an explicit call still types
+        // as bool; the type-argument brackets are not operators.
+        assert_eq!(
+            static_expr_type("identity<number>(42) < 100", &HashMap::new(), &signatures).as_deref(),
+            Some("bool")
+        );
+        let wrong_let = "fn identity<T>(value: T) -> T:\n    return value\nlet result: text = identity<number>(42)\n";
+        let error = validate_function_calls(wrong_let, Path::new("main.zp"), &HashMap::new())
+            .expect_err("explicit return type must check against the let annotation");
+        assert!(
+            error.contains("variable 'result' expects text, got number"),
+            "{error}"
+        );
+        // Generic method with explicit type arguments.
+        let method = "class Box:\n    fn id<T>(self, value: T) -> T:\n        return value\nlet box = new(\"Box\")\nlet result: text = box.id<text>(\"s\")\n";
+        validate_function_calls(method, Path::new("main.zp"), &HashMap::new())
+            .expect("explicit generic method call");
+        let method_conflict = "class Box:\n    fn id<T>(self, value: T) -> T:\n        return value\nlet box = new(\"Box\")\nlet result = box.id<text>(7)\n";
+        let error = validate_function_calls(method_conflict, Path::new("main.zp"), &HashMap::new())
+            .expect_err("explicit generic method conflict must be rejected");
+        assert!(error.contains("expects text, got number"), "{error}");
+    }
+
+    #[test]
+    fn function_local_class_is_scoped_to_defining_function() {
+        // A class declared inside a function registers in that
+        // function's scope: usable there (methods and field
+        // defaults capture the defining frame), each call
+        // re-registers with its own capture, returned instances
+        // keep their fields, and the name is not visible after
+        // the function returns. Known residual: method dispatch
+        // keys on the class name in the caller's function map,
+        // so a returned instance's methods do not resolve
+        // outside the defining function yet (needs per-instance
+        // class identity; see mega-12 report).
+        let output = run_source(
+            "fn make(seed):\n    class Local:\n        public let value = seed\n        fn get(self):\n            return self.value\n    let local = new(\"Local\")\n    say local.get()\n    return local\nlet first = make(41)\nlet second = make(99)\nsay first.value\nsay second.value\n",
+        )
+        .expect("function-local class should run");
+        assert_eq!(output, "41\n99\n41\n99\n");
+        let error = run_source(
+            "fn make():\n    class Local:\n        fn get(self):\n            return 1\n    return new(\"Local\")\nlet made = make()\nsay made.get()\n",
+        )
+        .expect_err("escaping local-class method is a known residual");
+        assert!(error.contains("undefined method: Local.get"), "{error}");
+        let error = run_source(
+            "fn make():\n    class Local:\n        public let value = 1\n    return new(\"Local\")\nlet made = make()\nlet leaked = new(\"Local\")\n",
+        )
+        .expect_err("local class must not leak to module scope");
+        assert!(error.contains("Local"), "{error}");
+        // A local class shadows a same-named top-level class
+        // inside the function without replacing it outside.
+        let output = run_source(
+            "class Box:\n    public let value = 1\nfn make():\n    class Box:\n        public let value = 2\n    return new(\"Box\")\nlet inner = make()\nlet outer = new(\"Box\")\nsay inner.value\nsay outer.value\n",
+        )
+        .expect("local class shadowing should run");
+        assert_eq!(output, "2\n1\n");
+    }
+
+    #[test]
+    fn signature_diagnostic_column_points_at_header() {
+        // Indented (method) headers report their own column, not
+        // column 1 (diagnostics span parity leftover).
+        let source = "class Box:\n    fn bad(value: banana) -> number:\n        return 1\n";
+        let error = validate_function_signatures(source, Path::new("main.zp"))
+            .expect_err("unknown annotation must be rejected");
+        assert!(error.contains(":2:5:"), "{error}");
+        assert!(
+            error.contains("unknown type annotation 'banana'"),
+            "{error}"
+        );
     }
 
     #[test]

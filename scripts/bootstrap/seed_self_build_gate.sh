@@ -11,9 +11,9 @@
 # green on 3 platforms. Not CI-wired; exit 3 = blocked (distinct
 # from 1 = regression) so a future wiring cannot silently pass.
 #
-# Missing pieces (verified against the mega-9 tree, 2026-12-27):
+# Missing pieces (mega-9 list, updated mega-12 2026-12-27):
 #  1. C emission in the seed chain: bootstrap/b4/c_backend.zp exists
-#     (owned C emitter, manifest 56 builtins) but is NOT imported by
+#     (owned C emitter, manifest 61 builtins) but is NOT imported by
 #     seed_main.zp; the seed binary is produced by Python
 #     host/zepa-bootstrap/{compile,c_backend}.py. The seed cannot
 #     emit C for any program, including itself.
@@ -21,10 +21,10 @@
 #     (no exec/spawn in seed VM or either C backend manifest).
 #  3. Directory listing primitive: no list_dir in seed VM / C
 #     backends (also blocks `zepa test <dir>` discovery, M4).
-#  4. Guest assert() parity in C backends: assert landed in the
-#     seed VM with M4; both C emitters still reject it
-#     unknown_function (variable arity 1-2 needs spec work).
-#  5. C db_* linkage (4 builtins) still absent in both C emitters.
+#  Done since mega-9: C db_* sqlite linkage (mega-10 gate 38) and
+#  guest assert(cond[, message]) in both C emitters (mega-12,
+#  scripts/bootstrap/verify_b4_c_backend_assert.sh), so a seed-built
+#  binary can run the guest *_test.zp corpus assert-wise.
 #
 # Landing sequence when 1-2 exist:
 #  a. `zepa build <file.zp> [-o out]` in seed_dispatch: resolve
@@ -65,6 +65,10 @@ check_missing "list_dir builtin in seed VM" \
     'name == "list_dir"' bootstrap/b3/vm.zp
 check_missing "assert in owned C manifest" \
     '"assert"' bootstrap/b4/c_backend.zp
+check_missing "assert in Python C specs" \
+    '"assert":' host/zepa-bootstrap/c_backend.py
+check_missing "db_* in owned C manifest" \
+    '"db_open"' bootstrap/b4/c_backend.zp
 
 if [ "$blocked" -ne 0 ]; then
     echo "RESULT: BLOCKED (exit 3) -- seed cannot rebuild itself yet; see header for landing sequence"

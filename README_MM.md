@@ -34,7 +34,7 @@ Zepa ကို ယခင်က **Zap** ဟု ခေါ်ခဲ့သည်။ 
 | Project files | `zepa.toml`, `zepa.lock` (legacy `zap.toml` / `zap.lock` ဆက်ဖတ်နိုင်သည်) |
 | Runtime | Standalone native CLI/runtime; Zepa programs များ run ရန် Python, Node.js, Rust runtime မလိုပါ |
 | Release platforms | Linux x86_64, Windows x86_64, macOS ARM64 |
-| Bootstrap stage | **B4 certified (acceptance-contract scope)** — Zepa အမည်ဖြင့် 2026-12-25 တွင် ပြန်ရရှိခဲ့သည် (full-evidence CI #1231, master `32e80f9`, 20/20 jobs; Windows bootstrap job ကို ဒီဇိုင်းအရ skip လုပ်ထားသည်) |
+| Bootstrap အတင့် | B4 full-evidence rerun pending on current master; self_hosted=false |
 | Reference implementation | Rust native CLI/runtime သည် complete semantics ၏ owner အဖြစ် ဆက်ရှိနေသည် (`self_hosted=false`) |
 | License | MIT |
 

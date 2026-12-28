@@ -2595,7 +2595,7 @@ export fn b2c_infer_call(node, environment, functions, source_name):
     let explicit_type_args = []
     if contains(json(node), "\"type_args\":"):
         explicit_type_args = node["type_args"]
-    if len(parameters) > 0 and len(explicit_type_args) > 0:
+    if len(explicit_type_args) > 0:
         if len(explicit_type_args) != len(parameters):
             errors = b2c_append_error_unique(errors, b2c_error(source_name, node, "ZEPA-TYPE-001", "function '" + function["name"] + "' expects " + str(len(parameters)) + " type arguments, got " + str(len(explicit_type_args))))
         let explicit_index = 0

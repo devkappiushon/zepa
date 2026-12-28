@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Self-hosting M5 slice (mega-12, local)
+- Guest `assert(cond[, message])` now emits in both C backends (Python reference and Zepa-owned `bootstrap/b4/c_backend.zp`, builtin manifest parity 61), matching seed-VM truthiness and failure messages; gate `scripts/bootstrap/verify_b4_c_backend_assert.sh`. M5 self-build remains BLOCKED (seed-chain C emission, exec, list_dir); `self_hosted=false`.
+
 ### Self-hosting (Step 5)
 - Migrated Zepa-owned builtin call dispatch for 24 builtins into `bootstrap/b4/c_backend.zp`, with structure-gate and emitted-C fixtures.
 - Migrated the remaining 5 builtins (`json`, `read_file`, `write_file`, `exists`, `diagnostic`) into the Zepa-owned backend; the builtin manifest now covers 31/31 entries of the Python reference `_BUILTIN_SPECS` table, with file/JSON/diagnostic runtime helpers and structure-gate plus emitted-C fixtures.

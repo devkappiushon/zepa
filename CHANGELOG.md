@@ -6,6 +6,9 @@ Zepa ၏ version အလိုက် ပြောင်းလဲမှုမျ�
 
 ## [Unreleased]
 
+### Self-hosting M5 slice (mega-12, local)
+- Guest `assert(cond[, message])` ကို C backend နှစ်ခုလုံး (Python reference နှင့် Zepa-owned `bootstrap/b4/c_backend.zp`, builtin manifest parity 61) တွင် emit လုပ်နိုင်ပြီ၊ seed-VM truthiness နှင့် failure message အတိုင်း၊ gate `scripts/bootstrap/verify_b4_c_backend_assert.sh`။ M5 self-build BLOCKED ဆက် (seed-chain C emission, exec, list_dir)၊ `self_hosted=false`။
+
 ### Documentation
 - Added `docs/REPO_STRUCTURE.md` — repository ownership structure mapping implementation code to compiler/runtime/tools/packages/web/bootstrap ownership boundaries.
 - Added `docs/DEPLOYMENT_CLOUD_EN.md` — cloud and container deployment guide covering Docker, Kubernetes, AWS (ECS Fargate), Azure (Container Apps), and GCP (Cloud Run).

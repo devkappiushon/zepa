@@ -18,6 +18,9 @@
 #   the 3.14 numeric-dot diagnostic diverged across surfaces.
 # Fixture census after this batch: Rust .ast.json == Python
 # .python.ast.json for all 56 parser fixtures.
+# Mega-12 section 6: explicit generic static validation,
+# generic-default/for-else fail-closed pins, function-local
+# class scoping, typed-IR local non-leak.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR"
@@ -150,6 +153,44 @@ runner = (
 result = run_zepa(["run"], runner)
 check("seed source db_exec SQL string",
       result.returncode == 0 and '"output":[0]' in result.stdout,
+      result.stdout[:300] + result.stderr)
+
+# 6. Mega-12: explicit generic args statically validated,
+# generic defaults + for/else fail closed with named diagnostics,
+# function-local class scoped, typed-IR locals do not leak.
+def check_source(name, source, ok_when, needle=""):
+    result = run_zepa(["check", "--json"], source)
+    text = result.stdout + result.stderr
+    ok = (result.returncode == 0) if ok_when == "pass" else (result.returncode != 0 and needle in text)
+    check(name, ok, text[:300])
+
+check_source("explicit generic valid",
+             "fn identity<T>(value: T) -> T:\n    return value\nlet r: number = identity<number>(42)\n", "pass")
+check_source("explicit generic conflict",
+             open("bootstrap/fixtures/typecheck/explicit_generic_conflict.zp").read(),
+             "fail", "expects text, got number")
+check_source("explicit generic arity",
+             open("bootstrap/fixtures/typecheck/explicit_generic_arity.zp").read(),
+             "fail", "expects 2 type arguments, got 1")
+check_source("explicit generic non-generic",
+             open("bootstrap/fixtures/typecheck/explicit_generic_non_generic.zp").read(),
+             "fail", "expects 0 type arguments, got 1")
+check_source("generic default deferred",
+             open("bootstrap/fixtures/typecheck/generic_default_deferred.zp").read(),
+             "fail", "invalid generic type parameter 'T = number'")
+check_source("for/else deferred",
+             open("bootstrap/fixtures/typecheck/for_else_deferred.zp").read(),
+             "fail", "for/else is not supported yet")
+result = run_zepa(["run"],
+                  "fn make(seed):\n    class Local:\n        public let value = seed\n        fn get(self):\n            return self.value\n    let local = new(\"Local\")\n    say local.get()\n    return local\nlet a = make(41)\nlet b = make(99)\nsay a.value\nsay b.value\n")
+check("function-local class scoped capture",
+      result.returncode == 0 and result.stdout == "41\n99\n41\n99\n",
+      result.stdout + result.stderr)
+result = run_zepa(["bootstrap", "typed-ir"],
+                  "fn make() -> number:\n    class Local:\n        let item: text = \"x\"\n    let inside = new(\"Local\")\n    return 1\nlet leaked = new(\"Local\")\n")
+check("typed-ir local class does not leak",
+      result.returncode == 0 and '"inferred_type":"Local"' in result.stdout
+      and '"inferred_type":"unknown"' in result.stdout,
       result.stdout[:300] + result.stderr)
 
 if failures:

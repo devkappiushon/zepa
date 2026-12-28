@@ -32,9 +32,8 @@ If you discover a security vulnerability in Zepa, please report it responsibly:
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 2.x     | Yes                |
-| 1.x     | No                 |
-| < 1.0   | No                 |
+| 2.13.x (latest) | Yes        |
+| < 2.13  | No — upgrade to the latest release |
 
 ## Supported Release Lines
 
