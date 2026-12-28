@@ -1207,13 +1207,16 @@ jobs:
     name: B4 Platform Evidence ${{ matrix.name }} shard ${{ matrix.shard }}
     # Full tier only (nightly / v* tag / manual dispatch): this job waits
     # for C Backend, then re-runs the multi-hour B4 executable gates.
+    # Shard b split into b1 (three-stage + second-stage) and b2
+    # (clean-environment + byte-determinism) after Windows shard b
+    # timed out at 240m in run #1376; timeout raised to 330m.
     if: >-
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
       startsWith(github.ref, 'refs/tags/')
     needs: [build, c-backend]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 240
+    timeout-minutes: 330
     strategy:
       fail-fast: false
       matrix:
@@ -1225,7 +1228,11 @@ jobs:
           - name: Linux x86_64
             os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            shard: b
+            shard: b1
+          - name: Linux x86_64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            shard: b2
           - name: Windows x86_64
             os: windows-latest
             target: x86_64-pc-windows-msvc
@@ -1233,7 +1240,11 @@ jobs:
           - name: Windows x86_64
             os: windows-latest
             target: x86_64-pc-windows-msvc
-            shard: b
+            shard: b1
+          - name: Windows x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            shard: b2
           # macOS B4 evidence excluded by default; restore by uncommenting:
           # - name: macOS ARM64
           #   os: macos-15
@@ -1313,7 +1324,7 @@ jobs:
         run: scripts/bootstrap/verify_b4_full_acceptance_matrix.sh
 
       - name: Verify B4 three-stage Rust-free self-hosting
-        if: matrix.shard == 'b'
+        if: matrix.shard == 'b1'
         shell: bash
         env:
           ZEPA_BOOTSTRAP_BIN: ${{ env.ZEPA_BOOTSTRAP_BIN }}
@@ -1321,7 +1332,7 @@ jobs:
         run: scripts/bootstrap/verify_b4_three_stage_self_hosting.sh
 
       - name: Verify B4 second-stage rebuild
-        if: matrix.shard == 'b'
+        if: matrix.shard == 'b1'
         shell: bash
         env:
           ZEPA_BOOTSTRAP_BIN: ${{ env.ZEPA_BOOTSTRAP_BIN }}
@@ -1329,7 +1340,7 @@ jobs:
         run: scripts/bootstrap/verify_b4_second_stage_rebuild.sh
 
       - name: Verify B4 clean-environment gate
-        if: matrix.shard == 'b'
+        if: matrix.shard == 'b2'
         shell: bash
         env:
           ZEPA_BOOTSTRAP_BIN: ${{ env.ZEPA_BOOTSTRAP_BIN }}
@@ -1337,7 +1348,7 @@ jobs:
         run: scripts/bootstrap/verify_b4_clean_environment.sh
 
       - name: Verify B4 byte-determinism gate
-        if: matrix.shard == 'b'
+        if: matrix.shard == 'b2'
         shell: bash
         env:
           ZEPA_BOOTSTRAP_BIN: ${{ env.ZEPA_BOOTSTRAP_BIN }}
