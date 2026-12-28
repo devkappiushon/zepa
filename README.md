@@ -133,7 +133,7 @@ Projects are simple and user-managed — there is no hidden registry. A typical 
 
 The package registry went live on 2026-12-26. The index is at <https://zepalang-dev.github.io/zepa-packages/index.json> and the registry repository is [ZepaLang-Dev/zepa-packages](https://github.com/ZepaLang-Dev/zepa-packages).
 
-- **55 official packages** are registered in the live index (validate registry CI green), including `test`, `json`, `log`, `sqlite`, `jwt`, `env`, `datetime`, `csv`, `http`, and `markdown`. Listing does not mean every package is feature-complete; resolver/semver work remains partial and `self_hosted=false` (the native CLI is Rust-hosted, not self-hosted).
+- **79 official packages** are registered in the live index (validate registry CI green), including `test`, `json`, `log`, `sqlite`, `jwt`, `env`, `datetime`, `csv`, `http`, and `markdown`. Listing does not mean every package is feature-complete; resolver/semver work remains partial and `self_hosted=false` (the native CLI is Rust-hosted, not self-hosted).
 - Packages ship as checksum-verified `.zpkg` artifacts; `zepa add json` works today.
 - Four bundled templates are available: `hello`, `cli`, `api`, and `library`.
 - **Honest status:** index checksum verification works, but maintainer signing (`_index.json.asc`) is still pending, so signature verification is not claimed yet.
