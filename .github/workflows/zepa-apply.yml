@@ -16,11 +16,14 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           EX="--exclude=docs/CURRENT_STATUS_EN.md --exclude=docs/CURRENT_STATUS_MM.md"
-          for p in batch.patch mega-12-docs-quality.patch mega-12-jan1-docs.patch mega12-selfhost-m5-assert.patch; do echo "== $p"; git apply --stat "$p"; done
-          git apply --3way $EX batch.patch
-          git apply --3way $EX mega-12-docs-quality.patch
-          git apply --3way $EX mega-12-jan1-docs.patch
-          git apply --3way $EX mega12-selfhost-m5-assert.patch
+          apply_patch() {
+            echo "APPLY $1"
+            git apply --3way $EX "$1" || git apply -C2 $EX "$1" || git apply -C1 $EX "$1" || git apply -C0 $EX "$1"
+          }
+          apply_patch batch.patch
+          apply_patch mega-12-docs-quality.patch
+          apply_patch mega-12-jan1-docs.patch
+          apply_patch mega12-selfhost-m5-assert.patch
           rm -f batch.patch mega-12-docs-quality.patch mega-12-jan1-docs.patch mega12-selfhost-m5-assert.patch .github/workflows/zepa-apply.yml
           git add -A
           git status --short
