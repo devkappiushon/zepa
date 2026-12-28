@@ -1,0 +1,1283 @@
+diff --git a/bootstrap/b2/typecheck.zp b/bootstrap/b2/typecheck.zp
+index 97cf9ef..1aef7f7 100644
+--- a/bootstrap/b2/typecheck.zp
++++ b/bootstrap/b2/typecheck.zp
+@@ -2595,7 +2595,7 @@ export fn b2c_infer_call(node, environment, functions, source_name):
+     let explicit_type_args = []
+     if contains(json(node), "\"type_args\":"):
+         explicit_type_args = node["type_args"]
+-    if len(parameters) > 0 and len(explicit_type_args) > 0:
++    if len(explicit_type_args) > 0:
+         if len(explicit_type_args) != len(parameters):
+             errors = b2c_append_error_unique(errors, b2c_error(source_name, node, "ZEPA-TYPE-001", "function '" + function["name"] + "' expects " + str(len(parameters)) + " type arguments, got " + str(len(explicit_type_args))))
+         let explicit_index = 0
+diff --git a/bootstrap/b2/typecheck_engine.zp b/bootstrap/b2/typecheck_engine.zp
+index 1f3fc87..e8d97bf 100644
+--- a/bootstrap/b2/typecheck_engine.zp
++++ b/bootstrap/b2/typecheck_engine.zp
+@@ -391,7 +391,7 @@ export fn b2c_infer_call(node, environment, functions, source_name):
+     let explicit_type_args = []
+     if contains(json(node), "\"type_args\":"):
+         explicit_type_args = node["type_args"]
+-    if len(parameters) > 0 and len(explicit_type_args) > 0:
++    if len(explicit_type_args) > 0:
+         if len(explicit_type_args) != len(parameters):
+             errors = b2c_append_error_unique(errors, b2c_error(source_name, node, "ZEPA-TYPE-003", "function '" + function["name"] + "' received an invalid type argument count"))
+         let explicit_index = 0
+diff --git a/bootstrap/fixtures/typecheck/explicit_generic_arity.zp b/bootstrap/fixtures/typecheck/explicit_generic_arity.zp
+new file mode 100644
+index 0000000..ffe060c
+--- /dev/null
++++ b/bootstrap/fixtures/typecheck/explicit_generic_arity.zp
+@@ -0,0 +1,4 @@
++fn pair<T, U>(left: T, right: U) -> T:
++    return left
++
++let result = pair<number>(1, "x")
+diff --git a/bootstrap/fixtures/typecheck/explicit_generic_conflict.zp b/bootstrap/fixtures/typecheck/explicit_generic_conflict.zp
+new file mode 100644
+index 0000000..facdf98
+--- /dev/null
++++ b/bootstrap/fixtures/typecheck/explicit_generic_conflict.zp
+@@ -0,0 +1,4 @@
++fn identity<T>(value: T) -> T:
++    return value
++
++let result = identity<text>(42)
+diff --git a/bootstrap/fixtures/typecheck/explicit_generic_non_generic.zp b/bootstrap/fixtures/typecheck/explicit_generic_non_generic.zp
+new file mode 100644
+index 0000000..e9c1c45
+--- /dev/null
++++ b/bootstrap/fixtures/typecheck/explicit_generic_non_generic.zp
+@@ -0,0 +1,4 @@
++fn plain(value: number) -> number:
++    return value
++
++let result = plain<number>(1)
+diff --git a/bootstrap/fixtures/typecheck/for_else_deferred.zp b/bootstrap/fixtures/typecheck/for_else_deferred.zp
+new file mode 100644
+index 0000000..d5996d3
+--- /dev/null
++++ b/bootstrap/fixtures/typecheck/for_else_deferred.zp
+@@ -0,0 +1,4 @@
++for item in [1]:
++    say item
++else:
++    say "done"
+diff --git a/bootstrap/fixtures/typecheck/generic_default_deferred.zp b/bootstrap/fixtures/typecheck/generic_default_deferred.zp
+new file mode 100644
+index 0000000..dfdd3b7
+--- /dev/null
++++ b/bootstrap/fixtures/typecheck/generic_default_deferred.zp
+@@ -0,0 +1,4 @@
++fn identity<T = number>(value: T) -> T:
++    return value
++
++let result = identity(42)
+diff --git a/docs/CURRENT_STATUS_EN.md b/docs/CURRENT_STATUS_EN.md
+index 0ce5678..bdbafb5 100644
+--- a/docs/CURRENT_STATUS_EN.md
++++ b/docs/CURRENT_STATUS_EN.md
+@@ -198,3 +198,4 @@ B4 certification closes the bootstrap acceptance contract; it does not make Zepa
+ - Mega-10 release prep (local): registry signing hardening — strict armor structure (one block, no junk around it, strict base64/CRC), verifier signer fingerprint must normalize or fail closed, cached `.asc` bound to cache metadata by SHA-256 (deleted/added/altered discards the entry); maintainer runbook `docs/REGISTRY_SIGNING_RUNBOOK_EN.md`/`_MM.md`. Still checksum-only live, no OpenPGP verifier, no fingerprint pinned, present signature = `unverified`. Jan 1 release drafts prepared with version undecided. self_hosted=false.
+ - Mega-10 combined (local pre-do): self-host M2-M4 seed check/fmt/lint/test/doctor + M5 gate BLOCKED, C db_* sqlite linkage gate38, LSP stdio primitives + owned lsp_core/registry_search, zepa new registry:<pkg>, quality/CI tiering, docs B4 #1303 20/20. self_hosted=false; B4 full-evidence rerun required after landing.
+ - Mega-11 frontend/backend parity (local pre-do, base mega-10 combined): Python-host span parity (call/list/map part columns, member/grouped spans), Rust AST `payload` on say/raise/expression + member span length, owned-parser string-aware splitters (`len("a, b")` no longer mis-splits), await/not prefix precedence + left-associative binary levels on owned/Python, async/visibility/export class+trait methods, generic-default rejection for all prefix forms, import explicit/alias, try catch binding, text escapes, numeric-dot diagnostic. Parser fixture census Rust==Python 56/56. Gate `verify_b1_frontend_parity.sh`. self_hosted=false; B4 full-evidence rerun required after landing.
++- Mega-12 frontend/type (local pre-do, base mega-11 combined): explicit generic type arguments now statically validated in Rust (pinned substitution, arity incl. non-generic expects 0, unknown type name, callee-span diagnostics; owned b2 arity parity), function-local class semantics pinned (scoped registration, per-call capture, shadowing, no leak) + typed-IR scoped declaration collection (locals no longer leak/overwrite) and list-concat inference, diagnostics span leftovers (signature header column, bootstrap `at line N` classification), generic defaults + for/else decision docs (`docs/GENERIC_DEFAULTS_AND_EXPLICIT_ARGS_EN.md`, `docs/FOR_ELSE_DECISION_EN.md`, fail-closed fixtures). Gate `verify_b1_frontend_parity.sh` section 6. self_hosted=false; B4 full-evidence rerun required after landing.
+diff --git a/docs/CURRENT_STATUS_MM.md b/docs/CURRENT_STATUS_MM.md
+index 6667bd9..da6123f 100644
+--- a/docs/CURRENT_STATUS_MM.md
++++ b/docs/CURRENT_STATUS_MM.md
+@@ -192,3 +192,4 @@ B4 certification သည် bootstrap acceptance contract ကို ပိတ်
+ - Mega-10 release prep (local): registry signing hardening — armor structure တင်းကြပ် (block တစ်ခုတည်း၊ ပတ်လည် junk မရ၊ base64/CRC တင်းကြပ်)၊ verifier signer fingerprint normalize မရလျှင် fail closed၊ cached `.asc` ကို cache metadata နှင့် SHA-256 ဖြင့် ချည် (ဖျက်/ထည့်/ပြောင်းလျှင် entry ပယ်ချ); maintainer runbook `docs/REGISTRY_SIGNING_RUNBOOK_EN.md`/`_MM.md`။ Live သည် checksum-only ပဲ၊ OpenPGP verifier မပါ၊ fingerprint pin မလုပ်ရသေး၊ signature ရှိလျှင် `unverified`။ Jan 1 release draft များ version မဆုံးဖြတ်ရသေးဘဲ ပြင်ပြီး။ self_hosted=false။
+ - Mega-10 combined (local pre-do): self-host M2-M4 seed check/fmt/lint/test/doctor + M5 gate BLOCKED, C db_* sqlite gate38, LSP stdio + owned core, zepa new registry, quality/CI, docs B4 #1303 20/20. self_hosted=false; landing ပြီးလျှင် B4 full-evidence ပြန် run လိုမယ်။
+ - Mega-11 frontend/backend parity (local pre-do, base mega-10 combined): Python-host span parity, Rust AST `payload` + member span, owned-parser string-aware splitter (`len("a, b")` မမှားတော့), await/not precedence + left-associative binary, async/visibility/export method များ, generic-default reject (prefix အကုန်), import explicit/alias, try binding, text escape, numeric-dot diagnostic. Parser fixture census Rust==Python 56/56. Gate `verify_b1_frontend_parity.sh`. self_hosted=false; landing ပြီးလျှင် B4 full-evidence ပြန် run လိုမယ်။
++- Mega-12 frontend/type (local pre-do, base mega-11 combined): explicit generic type argument များကို Rust static checker တွင် validate လုပ်ပြီး (pinned substitution၊ arity၊ unknown type၊ callee-span diagnostic; owned b2 parity), function-local class semantics pin လုပ်ပြီး (scoped registration၊ per-call capture၊ shadowing၊ leak မရှိ) + typed-IR scoped declaration collection နှင့် list-concat inference, diagnostics span leftover များ (signature header column၊ bootstrap `at line N`), generic default + for/else decision doc များ (`docs/GENERIC_DEFAULTS_AND_EXPLICIT_ARGS_MM.md`, `docs/FOR_ELSE_DECISION_MM.md`, fail-closed fixture)။ Gate `verify_b1_frontend_parity.sh` section 6. self_hosted=false; landing ပြီးလျှင် B4 full-evidence ပြန် run လိုမယ်။
+diff --git a/docs/FOR_ELSE_DECISION_EN.md b/docs/FOR_ELSE_DECISION_EN.md
+new file mode 100644
+index 0000000..824291d
+--- /dev/null
++++ b/docs/FOR_ELSE_DECISION_EN.md
+@@ -0,0 +1,58 @@
++# for/else — spec decision record
++
++Status: **not implemented**, pending owner decision. LANG-021
++covers `while ... else:` only. `self_hosted=false` unchanged.
++
++## Current behavior (fail closed)
++
++```zepa
++for item in [1]:
++    say item
++else:
++    say "done"
++```
++
++is rejected by the Rust reference with
++`for/else is not supported yet (pending spec decision) at line 3`
++(mega-12; previously a generic unexpected-else error). An `else:`
++at the for indent can only belong to the for loop — an enclosing
++if/while else sits at that statement's own smaller indent — so
++the diagnostic names the construct and the else line. Fixture:
++`bootstrap/fixtures/typecheck/for_else_deferred.zp`.
++
++## Recommendation: mirror while/else
++
++If approved, `for ... else:` should behave exactly like the
++shipped while/else (LANG-021), with "condition goes false"
++replaced by "iterable exhausted":
++
++- The else block runs when the loop finishes without `break`,
++  including an empty iterable (zero iterations still runs else).
++- `break` skips the else block; `continue` does not affect it.
++- `return`/`raise` inside the body or the else block propagate
++  normally; the else block is not inside this loop, so a
++  `break`/`continue` there targets an enclosing loop (the same
++  rule validate_flow already applies to while/else).
++- The loop binding keeps its last value in the else block
++  (unbound if the iterable was empty — reading it is the usual
++  undefined-variable error, not a special case).
++
++## Implementation checklist (one batch, all surfaces)
++
++1. Rust AST: `Stmt::For` gains `else_branch: Option<Program>`;
++   AST JSON emits `else_branch` only when present (while/else
++   convention). Evaluator + static checker + typed IR carry it;
++   typed-IR else body is a nested scope like while/else.
++2. Owned parser (`bootstrap/b1/parser.zp`) and Python host emit
++   the same node shape; seed lowering patches `break` past the
++   else block exactly as it does for while/else.
++3. Fixtures: parser pair (`for_else_syntax`, `for_without_else`)
++   in the Rust==Python census, runtime cases (exhausted, empty,
++   break, nested break-in-else), typecheck case (else body is
++   checked), diagnostics case (break in else with no enclosing
++   loop).
++4. Docs EN/MM + CURRENT_STATUS in the same batch; B4
++   full-evidence rerun after landing (parser surface).
++
++Until the owner approves, for/else stays rejected as above —
++never parsed-and-ignored on any surface.
+diff --git a/docs/FOR_ELSE_DECISION_MM.md b/docs/FOR_ELSE_DECISION_MM.md
+new file mode 100644
+index 0000000..0f50680
+--- /dev/null
++++ b/docs/FOR_ELSE_DECISION_MM.md
+@@ -0,0 +1,42 @@
++# for/else — spec ဆုံးဖြတ်ချက် မှတ်တမ်း
++
++အခြေအနေ: **မလုပ်သေး**၊ owner ဆုံးဖြတ်ချက် စောင့်နေ။ LANG-021 သည်
++`while ... else:` ကိုသာ ကာမိသည်။ `self_hosted=false` မပြောင်းပါ။
++
++## လက်ရှိ အပြုအမူ (fail closed)
++
++`for item in [1]:` နောက်တွင် `else:` ပါသော program ကို Rust
++reference က `for/else is not supported yet (pending spec decision)
++at line 3` ဖြင့် reject လုပ်သည် (mega-12)။ For indent ရှိ `else:`
++သည် for loop နှင့်သာ ဆိုင်နိုင်သည် — အပြင် if/while else သည်
++ထို statement ၏ indent အသေးတွင် ရှိသည်။ Fixture:
++`bootstrap/fixtures/typecheck/for_else_deferred.zp`။
++
++## အကြံပြုချက်: while/else အတိုင်း လုပ်ပါ
++
++ခွင့်ပြုလျှင် `for ... else:` သည် shipped while/else (LANG-021)
++အတိုင်း ပြုမူရမည်:
++
++- Loop သည် `break` မပါဘဲ ပြီးဆုံးလျှင် else block run သည်;
++  iterable အလွတ် (iteration သုည) တွင်လည်း run သည်။
++- `break` က else ကို ကျော်သည်; `continue` က မသက်ရောက်ပါ။
++- Body သို့မဟုတ် else ထဲက `return`/`raise` ပုံမှန် propagate
++  ဖြစ်သည်; else block သည် ဤ loop အတွင်း မဟုတ်သောကြောင့်
++  ထိုနေရာရှိ `break`/`continue` သည် အပြင် loop ကို ရည်ရွယ်သည်။
++- Loop binding သည် else block ထဲတွင် နောက်ဆုံးတန်ဖိုး ရှိနေသည်
++  (iterable အလွတ်ဖြစ်လျှင် unbound — ပုံမှန် undefined-variable
++  error သာ)။
++
++## Implement checklist (တစ်ပြိုင်နက်၊ surface အားလုံး)
++
++1. Rust AST: `Stmt::For` တွင် `else_branch` ထည့်; AST JSON သည်
++   ရှိမှသာ ထုတ်သည်။ Evaluator + static checker + typed IR။
++2. Owned parser နှင့် Python host က တူညီသော node shape ထုတ်သည်;
++   seed lowering က `break` ကို else block ကျော် patch လုပ်သည်။
++3. Fixture များ: parser pair၊ runtime case များ (exhausted၊ empty၊
++   break၊ nested break-in-else)၊ typecheck၊ diagnostics။
++4. Docs EN/MM + CURRENT_STATUS တစ်ပြိုင်နက်; landing ပြီးလျှင် B4
++   full-evidence ပြန် run ရမည်။
++
++Owner မခွင့်ပြုမီ for/else ကို အထက်အတိုင်း reject လုပ်ထားသည် —
++surface တစ်ခုခုတွင် parse လုပ်ပြီး ignore မလုပ်ပါ။
+diff --git a/docs/GENERIC_DEFAULTS_AND_EXPLICIT_ARGS_EN.md b/docs/GENERIC_DEFAULTS_AND_EXPLICIT_ARGS_EN.md
+new file mode 100644
+index 0000000..dad914a
+--- /dev/null
++++ b/docs/GENERIC_DEFAULTS_AND_EXPLICIT_ARGS_EN.md
+@@ -0,0 +1,68 @@
++# Generic defaults and explicit type arguments — decision record
++
++Status: explicit arguments implemented (mega-12 static parity);
++generic defaults **not implemented**, pending owner decision.
++`self_hosted=false` unchanged.
++
++## Explicit type arguments (implemented)
++
++`identity<number>(42)` and `box.id<text>("s")` are accepted by the
++Rust parser (AST `type_args`, absent when empty), the owned parser,
++typed IR, and — since mega-12 — the Rust static checker, which
++previously found an empty callee name before `(` and skipped
++validation entirely.
++
++Rules, matching the owned typechecker (`bootstrap/b2/typecheck.zp`):
++
++- The explicit list pins the substitution first; argument inference
++  must agree with it. `identity<text>(42)` is
++  `argument 'value' for 'identity' expects text, got number`.
++- The list must name every declared parameter exactly once:
++  `function 'pair' expects 2 type arguments, got 1`. Partial lists
++  stay rejected until generic defaults are decided (below).
++- Explicit arguments on a non-generic callee are an arity error:
++  `function 'plain' expects 0 type arguments, got 1` (Rust and
++  owned b2, mega-12).
++- Each explicit argument must be a writable annotation
++  (`number`, `list<number>`, `map<text, number>`, ...); otherwise
++  `unknown type annotation '<name>'`. Class names are not writable
++  annotations yet, so `identity<Point>(p)` is rejected the same way
++  `let x: Point` is.
++- The pinned return type flows into let/return/argument checking.
++- Diagnostics point at the callee name (line and column).
++
++Fixtures: `bootstrap/fixtures/typecheck/explicit_generic_call.zp`
++(valid), `explicit_generic_conflict.zp`,
++`explicit_generic_arity.zp`, `explicit_generic_non_generic.zp`.
++Gate: `scripts/bootstrap/verify_b1_frontend_parity.sh`.
++
++## Generic defaults (decision needed, not implemented)
++
++`fn f<T = number>(value: T) -> T:` is rejected on every surface
++(Rust, owned, Python; all prefix forms since mega-11) with
++`invalid generic type parameter 'T = number'`. Fixture:
++`bootstrap/fixtures/typecheck/generic_default_deferred.zp`.
++
++Recommended semantics if the owner approves defaults:
++
++1. Trailing only: once a parameter has a default, every later
++   parameter must have one (`<T = number, U>` is an error).
++2. A default must be a writable annotation and may reference
++   earlier parameters only (`<T, U = list<T>>` valid;
++   `<T = U, U>` invalid), mirroring parameter-default scoping.
++3. Explicit partial lists fill left-to-right, then defaults fill
++   the rest: `pair<number>(1, "x")` with `<T, U = text>` pins
++   `T=number, U=text`. This is the only change to the explicit
++   arity rule above.
++4. Inference still wins over a default when an argument determines
++   the parameter; the default applies only when inference leaves
++   it unbound (today that is the "inconsistent substitution"
++   error, e.g. a parameter used only in the return type).
++5. AST JSON gains `type_defaults` (parallel to `type_params`,
++   absent when no defaults, matching the `type_args`/`else_branch`
++   convention); typed IR, LSP hover/signature help, owned parser
++   and b2 typechecker, and the Python host must land in the same
++   batch, with a B4 full-evidence rerun.
++
++Until that decision, defaults and partial explicit lists fail
++closed with the diagnostics above — never silently ignored.
+diff --git a/docs/GENERIC_DEFAULTS_AND_EXPLICIT_ARGS_MM.md b/docs/GENERIC_DEFAULTS_AND_EXPLICIT_ARGS_MM.md
+new file mode 100644
+index 0000000..3adc3b3
+--- /dev/null
++++ b/docs/GENERIC_DEFAULTS_AND_EXPLICIT_ARGS_MM.md
+@@ -0,0 +1,58 @@
++# Generic default နှင့် explicit type argument — ဆုံးဖြတ်ချက် မှတ်တမ်း
++
++အခြေအနေ: explicit argument ကို implement လုပ်ပြီး (mega-12 static
++parity); generic default ကို **မလုပ်သေး**၊ owner ဆုံးဖြတ်ချက် စောင့်နေ။
++`self_hosted=false` မပြောင်းပါ။
++
++## Explicit type argument (implement လုပ်ပြီး)
++
++`identity<number>(42)` နှင့် `box.id<text>("s")` ကို Rust parser
++(AST `type_args`)၊ owned parser၊ typed IR နှင့် mega-12 မှစ၍ Rust
++static checker က လက်ခံသည်။ အရင်က static checker သည် `(` ရှေ့တွင်
++callee name အလွတ်တွေ့ပြီး validation ကို လုံးဝ ကျော်သွားခဲ့သည်။
++
++စည်းမျဉ်းများ (owned typechecker `bootstrap/b2/typecheck.zp` နှင့် တူ):
++
++- Explicit list က substitution ကို အရင် pin လုပ်သည်; argument
++  inference က သဘောတူရမည်။ `identity<text>(42)` သည်
++  `argument 'value' for 'identity' expects text, got number`။
++- List တွင် declared parameter အားလုံး တစ်ကြိမ်စီ ပါရမည်:
++  `function 'pair' expects 2 type arguments, got 1`။ Partial list ကို
++  generic default ဆုံးဖြတ်သည်အထိ reject လုပ်ထားသည်။
++- Non-generic callee တွင် explicit argument သည် arity error:
++  `function 'plain' expects 0 type arguments, got 1`။
++- Explicit argument တိုင်းသည် ရေးလို့ရသော annotation ဖြစ်ရမည်;
++  မဟုတ်လျှင် `unknown type annotation '<name>'`။ Class name သည်
++  annotation အဖြစ် မရေးရသေးသောကြောင့် `identity<Point>(p)` ကိုလည်း
++  reject လုပ်သည်။
++- Pin လုပ်ထားသော return type သည် let/return/argument checking ထဲ
++  စီးဝင်သည်။ Diagnostic သည် callee name ၏ line/column ကို ညွှန်သည်။
++
++Fixture များ: `explicit_generic_call.zp` (valid)၊
++`explicit_generic_conflict.zp`၊ `explicit_generic_arity.zp`၊
++`explicit_generic_non_generic.zp` (typecheck fixture folder ထဲ)။
++Gate: `scripts/bootstrap/verify_b1_frontend_parity.sh`။
++
++## Generic default (ဆုံးဖြတ်ချက်လိုသည်၊ မလုပ်သေး)
++
++`fn f<T = number>(value: T) -> T:` ကို surface အားလုံး (Rust၊ owned၊
++Python) တွင် `invalid generic type parameter 'T = number'` ဖြင့်
++reject လုပ်သည်။ Fixture: `generic_default_deferred.zp`။
++
++Owner က default ကို ခွင့်ပြုလျှင် အကြံပြု semantics:
++
++1. နောက်ဆုံးပိုင်းသာ: default ရှိသော parameter နောက်တွင် ရှိသမျှ
++   parameter အားလုံး default ရှိရမည်။
++2. Default သည် ရေးလို့ရသော annotation ဖြစ်ပြီး ရှေ့ parameter များကိုသာ
++   ရည်ညွှန်းနိုင်သည် (`<T, U = list<T>>` valid)။
++3. Explicit partial list သည် ဘယ်မှ ညာသို့ ဖြည့်ပြီး ကျန်တာကို
++   default က ဖြည့်သည်။
++4. Argument က parameter ကို ဆုံးဖြတ်ပေးလျှင် inference က default
++   ထက် ဦးစားပေးသည်; default သည် inference မဆုံးဖြတ်နိုင်မှသာ
++   သက်ရောက်သည်။
++5. AST JSON တွင် `type_defaults` ထည့်ရမည်; typed IR၊ LSP၊ owned
++   parser/b2၊ Python host အားလုံး တစ်ပြိုင်နက် လုပ်ပြီး B4
++   full-evidence ပြန် run ရမည်။
++
++ဆုံးဖြတ်ချက်မချမီ default နှင့် partial explicit list သည် အထက်ပါ
++diagnostic များဖြင့် fail-closed ဖြစ်သည် — တိတ်တဆိတ် ignore မလုပ်ပါ။
+diff --git a/native/src/ast.rs b/native/src/ast.rs
+index a96319b..1a4f796 100644
+--- a/native/src/ast.rs
++++ b/native/src/ast.rs
+@@ -1600,6 +1600,24 @@ fn parse_block(
+                 if binding.trim().is_empty() {
+                     return Err(format!("for binding is missing at line {line_number}"));
+                 }
++                // for/else has no spec decision yet (LANG-021
++                // covers while/else only; see
++                // docs/FOR_ELSE_DECISION_EN.md). An `else:` at
++                // the for indent can only belong to this loop —
++                // an enclosing if/while else sits at that
++                // statement's own, smaller indent — so name the
++                // construct and its line instead of letting the
++                // clause fall through to a generic unexpected-
++                // else error at the wrong span.
++                if *cursor < lines.len()
++                    && lines[*cursor].indent == indent
++                    && lines[*cursor].text == "else:"
++                {
++                    return Err(format!(
++                        "for/else is not supported yet (pending spec decision) at line {}",
++                        lines[*cursor].number
++                    ));
++                }
+                 let statement = Stmt::For {
+                     binding: binding.trim().to_string(),
+                     iterable: parse_expression(iterable.trim())?,
+@@ -2309,7 +2327,22 @@ mod tests {
+         // closed with a diagnostic rather than parse silently.
+         let error = parse_program("for item in [1]:\n    say item\nelse:\n    say \"done\"\n")
+             .expect_err("for/else must not parse yet");
+-        assert!(!error.is_empty());
++        assert_eq!(
++            error,
++            "for/else is not supported yet (pending spec decision) at line 3"
++        );
++        // An enclosing while/else is unaffected: its else sits
++        // at the while indent, below the inner for.
++        parse_program(
++            "while ready:\n    for item in [1]:\n        say item\n    break\nelse:\n    say \"done\"\n",
++        )
++        .expect("while/else around a for loop should parse");
++        // Nested for/else reports the inner else line.
++        let error = parse_program(
++            "for outer in [1]:\n    for inner in [2]:\n        say inner\n    else:\n        say \"done\"\n",
++        )
++        .expect_err("nested for/else must not parse yet");
++        assert!(error.ends_with("at line 4"), "{error}");
+     }
+ 
+     #[test]
+diff --git a/native/src/bootstrap.rs b/native/src/bootstrap.rs
+index 0ff89e7..c3105e2 100644
+--- a/native/src/bootstrap.rs
++++ b/native/src/bootstrap.rs
+@@ -153,12 +153,20 @@ fn fn_sig(
+     }
+ }
+ 
+-/// Register every function/class signature before inference so calls
+-/// resolve regardless of declaration order (matching the previous
+-/// top-level function-return collection, now including nested
+-/// functions, class fields, and methods). Unannotated field types
+-/// are inferred in declaration order with `self` bound, so a later
+-/// field default may read an earlier field through `self`.
++/// Register the function/class signatures declared at this block
++/// level before inference so calls resolve regardless of
++/// declaration order within the block. Nested bodies are NOT
++/// collected here: a function or class declared inside a
++/// function, branch, loop, or class body is local to that body
++/// (matching evaluator registration, which is scoped to the
++/// defining function), so `typed_ir_block` collects each nested
++/// body into its own cloned environment instead of leaking
++/// local declarations into the enclosing scope or letting a
++/// same-named local overwrite a top-level declaration.
++/// Unannotated field types are inferred after every skeleton at
++/// this level is registered, with `self` bound, so a field
++/// default may read an earlier field through `self` or construct
++/// a sibling class declared later in the same block.
+ fn collect_typed_ir_declarations(program: &Program, env: &mut TypedIrEnv) {
+     for statement in &program.statements {
+         match &statement.node {
+@@ -167,7 +175,6 @@ fn collect_typed_ir_declarations(program: &Program, env: &mut TypedIrEnv) {
+                 type_params,
+                 params,
+                 return_type,
+-                body,
+                 is_async,
+                 ..
+             } => {
+@@ -175,7 +182,6 @@ fn collect_typed_ir_declarations(program: &Program, env: &mut TypedIrEnv) {
+                     name.clone(),
+                     fn_sig(type_params, params, return_type, *is_async),
+                 );
+-                collect_typed_ir_declarations(body, env);
+             }
+             Stmt::Class { name, base, body } => {
+                 let mut info = ClassInfo {
+@@ -213,68 +219,44 @@ fn collect_typed_ir_declarations(program: &Program, env: &mut TypedIrEnv) {
+                     }
+                 }
+                 env.classes.insert(name.clone(), info);
+-                for member in &body.statements {
+-                    let (field, annotation, value) = match &member.node {
+-                        Stmt::Declaration {
+-                            name,
+-                            annotation,
+-                            value,
+-                            ..
+-                        }
+-                        | Stmt::Field {
+-                            name,
+-                            annotation,
+-                            value,
+-                            ..
+-                        } => (name, annotation, value),
+-                        _ => continue,
+-                    };
+-                    if annotation.is_none() {
+-                        let mut field_env = env.clone();
+-                        field_env.variables.insert("self".into(), name.clone());
+-                        let ty = inferred_expr_type(value, &field_env);
+-                        if let Some(info) = env.classes.get_mut(name) {
+-                            info.fields.insert(field.clone(), ty);
+-                        }
+-                    }
+-                }
+-                collect_typed_ir_declarations(body, env);
+             }
+-            Stmt::If {
+-                then_branch,
+-                else_branch,
+-                ..
+-            } => {
+-                collect_typed_ir_declarations(then_branch, env);
+-                if let Some(else_branch) = else_branch {
+-                    collect_typed_ir_declarations(else_branch, env);
++            _ => {}
++        }
++    }
++    for statement in &program.statements {
++        let Stmt::Class { name, body, .. } = &statement.node else {
++            continue;
++        };
++        for member in &body.statements {
++            let (field, annotation, value) = match &member.node {
++                Stmt::Declaration {
++                    name,
++                    annotation,
++                    value,
++                    ..
+                 }
+-            }
+-            Stmt::While {
+-                body, else_branch, ..
+-            } => {
+-                collect_typed_ir_declarations(body, env);
+-                if let Some(else_branch) = else_branch {
+-                    collect_typed_ir_declarations(else_branch, env);
++                | Stmt::Field {
++                    name,
++                    annotation,
++                    value,
++                    ..
++                } => (name, annotation, value),
++                _ => continue,
++            };
++            if annotation.is_none() {
++                let mut field_env = env.clone();
++                field_env.variables.insert("self".into(), name.clone());
++                let ty = inferred_expr_type(value, &field_env);
++                if let Some(info) = env.classes.get_mut(name) {
++                    info.fields.insert(field.clone(), ty);
+                 }
+             }
+-            Stmt::For { body, .. } => {
+-                collect_typed_ir_declarations(body, env);
+-            }
+-            Stmt::TryCatch {
+-                body, catch_body, ..
+-            } => {
+-                collect_typed_ir_declarations(body, env);
+-                collect_typed_ir_declarations(catch_body, env);
+-            }
+-            _ => {}
+         }
+     }
+ }
+ 
+ fn typed_ir_program(program: &Program) -> JsonValue {
+     let mut env = TypedIrEnv::default();
+-    collect_typed_ir_declarations(program, &mut env);
+     let nodes = typed_ir_block(program, &mut env, true, None);
+     obj(vec![("nodes", JsonValue::Array(nodes))])
+ }
+@@ -289,6 +271,10 @@ fn typed_ir_block(
+     top_level: bool,
+     self_class: Option<&str>,
+ ) -> Vec<JsonValue> {
++    // Declarations at this level are visible throughout the
++    // block (forward references included) and nowhere else:
++    // nested bodies clone `env` before their own block collects.
++    collect_typed_ir_declarations(program, env);
+     let mut nodes = Vec::new();
+     for statement in &program.statements {
+         nodes.push(typed_ir_statement(statement, env, top_level, self_class));
+@@ -716,6 +702,16 @@ fn inferred_expr_type(expression: &Spanned<Expr>, env: &TypedIrEnv) -> String {
+                         "unknown".into()
+                     }
+                 }
++                BinaryOp::Add if left_ty.starts_with("list<") && right_ty.starts_with("list<") => {
++                    // List concatenation carries its element type,
++                    // mirroring the static checker; mixed element
++                    // types widen to list<any>.
++                    if left_ty == right_ty {
++                        left_ty
++                    } else {
++                        "list<any>".into()
++                    }
++                }
+                 BinaryOp::Add if left_ty == right_ty && left_ty != "unknown" => left_ty,
+                 BinaryOp::Subtract
+                 | BinaryOp::Multiply
+@@ -1292,6 +1288,7 @@ fn classify_error(message: &str) -> (&'static str, Option<usize>, Option<usize>)
+     } else if message.starts_with("expected ")
+         || message.starts_with("unexpected token")
+         || message.starts_with("invalid ")
++        || message.contains("is not supported yet")
+         || message.contains("expects an expression")
+         || message.contains("expects '")
+     {
+@@ -1299,19 +1296,29 @@ fn classify_error(message: &str) -> (&'static str, Option<usize>, Option<usize>)
+     } else {
+         "ZEPA-LEX-001"
+     };
+-    let (line, column) = message
+-        .split_once(" at ")
+-        .and_then(|(_, location)| location.split_once(':'))
+-        .map(|(line, column)| {
+-            (
+-                line.parse::<usize>().ok(),
+-                column
+-                    .split(':')
+-                    .next()
+-                    .and_then(|value| value.parse::<usize>().ok()),
+-            )
+-        })
+-        .unwrap_or((None, None));
++    // Block-level parser messages carry `... at line N` (no
++    // column); expression messages carry `... at L:C`. Parse the
++    // LAST ` at ` so message text containing " at " cannot shadow
++    // the real span, and surface the line for the block form
++    // instead of null/null (lib.rs parse_diagnostic parity).
++    let (line, column) = match message.rsplit_once(" at ") {
++        Some((_, location)) => {
++            if let Some(line) = location.strip_prefix("line ") {
++                (line.trim().parse::<usize>().ok(), None)
++            } else if let Some((line, column)) = location.split_once(':') {
++                (
++                    line.parse::<usize>().ok(),
++                    column
++                        .split([':', ' '])
++                        .next()
++                        .and_then(|value| value.parse::<usize>().ok()),
++                )
++            } else {
++                (None, None)
++            }
++        }
++        None => (None, None),
++    };
+     (code, line, column)
+ }
+ 
+@@ -1493,6 +1500,75 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn typed_ir_local_declarations_do_not_leak() {
++        // Function-local class/function declarations are scoped
++        // to their defining body in typed IR, matching evaluator
++        // registration: usable inside (forward references
++        // included), unknown outside, and a same-named local
++        // does not overwrite the top-level declaration.
++        let source = "class Box:\n    let value: number = 1\nfn make() -> number:\n    class Local:\n        let item: text = \"x\"\n    fn helper() -> text:\n        return \"y\"\n    let inside = new(\"Local\")\n    let text_value = inside.item\n    let helped = helper()\n    return 1\nlet leaked_class = new(\"Local\")\nlet leaked_fn = helper()\nlet outer = new(\"Box\")\nlet outer_value = outer.value\nlet joined = [1] + [2]\nlet mixed_join = [1] + [\"x\"]\n";
++        let program = crate::ast::parse_program(source).expect("parse");
++        let artifact = typed_ir_program(&program);
++        fn collect(node: &serde_json::Value, out: &mut Vec<(String, String)>) {
++            match node {
++                serde_json::Value::Object(fields) => {
++                    if let (Some(name), Some(ty)) = (
++                        fields.get("name").and_then(|v| v.as_str()),
++                        fields.get("inferred_type").and_then(|v| v.as_str()),
++                    ) {
++                        out.push((name.to_string(), ty.to_string()));
++                    }
++                    for value in fields.values() {
++                        collect(value, out);
++                    }
++                }
++                serde_json::Value::Array(items) => {
++                    for item in items {
++                        collect(item, out);
++                    }
++                }
++                _ => {}
++            }
++        }
++        let mut found = Vec::new();
++        collect(&artifact, &mut found);
++        let lookup = |name: &str| {
++            found
++                .iter()
++                .find(|(found_name, _)| found_name == name)
++                .map(|(_, ty)| ty.as_str())
++        };
++        for (name, expected) in [
++            ("inside", "Local"),
++            ("text_value", "text"),
++            ("helped", "text"),
++            ("leaked_class", "unknown"),
++            ("leaked_fn", "unknown"),
++            ("outer", "Box"),
++            ("outer_value", "number"),
++            ("joined", "list<number>"),
++            ("mixed_join", "list<any>"),
++        ] {
++            assert_eq!(lookup(name), Some(expected), "inferred type for {name}");
++        }
++    }
++
++    #[test]
++    fn diagnostics_span_parity_block_and_expression_forms() {
++        // Block messages carry `at line N` (line only);
++        // expression messages carry `at L:C`. Both must surface
++        // instead of null spans.
++        assert_eq!(
++            classify_error("for/else is not supported yet (pending spec decision) at line 3"),
++            ("ZEPA-SYNTAX-001", Some(3), None)
++        );
++        assert_eq!(
++            classify_error("unexpected token after expression at 2:9"),
++            ("ZEPA-SYNTAX-001", Some(2), Some(9))
++        );
++    }
++
+     #[test]
+     fn lexer_errors_get_stable_codes_and_locations() {
+         assert_eq!(
+diff --git a/native/src/lib.rs b/native/src/lib.rs
+index 73cac6f..4879979 100644
+--- a/native/src/lib.rs
++++ b/native/src/lib.rs
+@@ -1863,6 +1863,122 @@ fn qualified_static_signature<'a>(
+     None
+ }
+ 
++/// Byte ranges of explicit type-argument lists (`<...>` in
++/// `name<...>(` / `box.id<...>(`), outermost span only, so
++/// comparison/operator scans can tell them from `<`/`>`.
++fn explicit_type_arg_ranges(value: &str) -> Vec<(usize, usize)> {
++    let bytes = value.as_bytes();
++    let mut ranges = Vec::new();
++    let mut index = 0usize;
++    let mut quote = None;
++    while index < bytes.len() {
++        let ch = bytes[index] as char;
++        if let Some(q) = quote {
++            if ch == q {
++                quote = None;
++            }
++            index += 1;
++            continue;
++        }
++        if ch == '"' || ch == '\'' {
++            quote = Some(ch);
++            index += 1;
++            continue;
++        }
++        if ch == '<'
++            && index > 0
++            && (bytes[index - 1].is_ascii_alphanumeric() || bytes[index - 1] == b'_')
++        {
++            let mut depth = 0i32;
++            let mut cursor = index;
++            while cursor < bytes.len() {
++                match bytes[cursor] {
++                    b'<' => depth += 1,
++                    b'>' => {
++                        depth -= 1;
++                        if depth == 0 {
++                            break;
++                        }
++                    }
++                    b'(' | b')' | b'[' | b']' | b'{' | b'}' | b';' => break,
++                    _ => {}
++                }
++                cursor += 1;
++            }
++            if depth == 0
++                && cursor < bytes.len()
++                && bytes[cursor] == b'>'
++                && value[cursor + 1..].trim_start().starts_with('(')
++                && split_type_args(&value[index + 1..cursor]).is_some()
++            {
++                ranges.push((index, cursor));
++                index = cursor + 1;
++                continue;
++            }
++        }
++        index += 1;
++    }
++    ranges
++}
++
++/// Split an explicit generic callee (`identity<number>`,
++/// `box.id<text>`) into the plain callee and its type arguments.
++/// `None` type arguments means an ordinary call; a malformed
++/// `<...>` tail is not a callee this checker recognizes, so the
++/// whole text stays the name (and simply finds no signature),
++/// mirroring the AST parser's speculative scan: only a
++/// well-formed type-argument list before the call parens commits.
++fn split_explicit_callee(callee: &str) -> (&str, Option<Vec<String>>) {
++    let callee = callee.trim();
++    let Some(open) = callee.find('<') else {
++        return (callee, None);
++    };
++    let base = callee[..open].trim();
++    if base.is_empty() || !callee.ends_with('>') || base.contains(char::is_whitespace) {
++        return (callee, None);
++    }
++    match split_type_args(&callee[open + 1..callee.len() - 1]) {
++        Some(args) => (
++            base,
++            Some(
++                args.iter()
++                    .map(|arg| arg.chars().filter(|ch| !ch.is_whitespace()).collect())
++                    .collect(),
++            ),
++        ),
++        None => (callee, None),
++    }
++}
++
++/// Seed generic bindings from explicit type arguments
++/// (`identity<number>(42)`), mirroring the owned typechecker
++/// (bootstrap/b2/typecheck.zp): the explicit list must name every
++/// declared parameter exactly once — partial lists stay rejected
++/// until generic defaults are decided — and each argument must be
++/// a writable annotation. Argument inference then has to agree
++/// with the pinned bindings instead of overriding them.
++fn explicit_type_bindings(
++    name: &str,
++    type_params: &[String],
++    explicit: &[String],
++) -> Result<HashMap<String, String>, String> {
++    if explicit.len() != type_params.len() {
++        return Err(format!(
++            "function '{name}' expects {} type arguments, got {}",
++            type_params.len(),
++            explicit.len()
++        ));
++    }
++    let mut bindings = HashMap::new();
++    for (parameter, actual) in type_params.iter().zip(explicit.iter()) {
++        if !is_allowed_annotation(actual) {
++            return Err(format!("unknown type annotation '{actual}'"));
++        }
++        bindings.insert(parameter.clone(), actual.clone());
++    }
++    Ok(bindings)
++}
++
+ /// Return type of a call against a known signature, substituting
+ /// generic type parameters from the argument types. `skip_self`
+ /// drops a leading `self` parameter for method calls.
+@@ -1872,10 +1988,14 @@ fn static_call_return_type(
+     skip_self: bool,
+     vars: &HashMap<String, String>,
+     signatures: &HashMap<String, StaticSignature>,
++    explicit: Option<&[String]>,
+ ) -> Option<String> {
+     let return_annotation = signature.return_annotation.as_deref()?;
+     if signature.type_params.is_empty() {
+-        return Some(return_annotation.to_string());
++        // Explicit type arguments on a non-generic callee are an
++        // arity error at the diagnostic surface; here the call
++        // simply has no trustworthy static type.
++        return explicit.is_none().then(|| return_annotation.to_string());
+     }
+     let params = if skip_self
+         && signature
+@@ -1887,8 +2007,12 @@ fn static_call_return_type(
+     } else {
+         &signature.params[..]
+     };
++    let seed = match explicit {
++        Some(explicit) => explicit_type_bindings("", &signature.type_params, explicit).ok()?,
++        None => HashMap::new(),
++    };
+     let bindings =
+-        infer_static_call_bindings(args, params, &signature.type_params, vars, signatures)?;
++        infer_static_call_bindings(args, params, &signature.type_params, vars, signatures, seed)?;
+     if !signature
+         .type_params
+         .iter()
+@@ -1902,10 +2026,18 @@ fn static_call_return_type(
+ fn validate_function_signatures(source: &str, file: &Path) -> Result<(), String> {
+     for (index, line) in source.lines().enumerate() {
+         let trimmed = line.trim();
++        // Diagnostics point at the header itself, not column 1:
++        // a method header is indented, and pinning 1:1-style
++        // columns made CLI JSON/LSP disagree with the source.
++        let column = line.len() - line.trim_start().len() + 1;
+         if let Some(rest) = static_function_header_rest(trimmed) {
+             let (name, type_params, params, return_annotation) = parse_static_function_header(rest)
+                 .map_err(|error| {
+-                    format!("SyntaxError at {}:{}: {error}", file.display(), index + 1)
++                    format!(
++                        "SyntaxError at {}:{}:{column}: {error}",
++                        file.display(),
++                        index + 1
++                    )
+                 })?;
+             let valid_annotation =
+                 |annotation: &str| is_allowed_annotation_with_type_params(annotation, &type_params);
+@@ -1913,7 +2045,7 @@ fn validate_function_signatures(source: &str, file: &Path) -> Result<(), String>
+                 if let Some(annotation) = &param.annotation {
+                     if !valid_annotation(annotation) {
+                         return Err(format!(
+-                            "TypeError at {}:{}: unknown type annotation '{}'",
++                            "TypeError at {}:{}:{column}: unknown type annotation '{}'",
+                             file.display(),
+                             index + 1,
+                             annotation
+@@ -1924,7 +2056,7 @@ fn validate_function_signatures(source: &str, file: &Path) -> Result<(), String>
+             if let Some(annotation) = return_annotation {
+                 if !valid_annotation(&annotation) {
+                     return Err(format!(
+-                        "TypeError at {}:{}: unknown return type annotation '{}'",
++                        "TypeError at {}:{}:{column}: unknown return type annotation '{}'",
+                         file.display(),
+                         index + 1,
+                         annotation
+@@ -2559,8 +2691,12 @@ fn static_expr_type_depth(
+     }
+     // Top-level comparison of two known, comparable types is
+     // `bool` (`return 1 < 2` previously typed as `any` and was
+-    // rejected). Angle brackets inside annotations/calls are at
+-    // depth > 0 or fail the operand-type check.
++    // rejected). Angle brackets of an explicit generic call
++    // (`identity<number>(42)`, also nested `list<number>`) are
++    // type arguments, not comparisons: skipping their span lets
++    // the call branch below type the call, and a real comparison
++    // after it (`identity<number>(42) < 100`) still scans.
++    let type_arg_ranges = explicit_type_arg_ranges(value);
+     {
+         let mut depth = 0i32;
+         let mut quote = None;
+@@ -2583,7 +2719,11 @@ fn static_expr_type_depth(
+             match ch {
+                 '(' | '[' | '{' => depth += 1,
+                 ')' | ']' | '}' => depth -= 1,
+-                _ if depth == 0 => {
++                _ if depth == 0
++                    && !type_arg_ranges
++                        .iter()
++                        .any(|(start, end)| index >= *start && index <= *end) =>
++                {
+                     for operator in ["==", "!=", "<=", ">=", "<", ">"] {
+                         if value.is_char_boundary(index) && value[index..].starts_with(operator) {
+                             let left = static_expr_type_depth(
+@@ -2702,6 +2842,12 @@ fn static_expr_type_depth(
+                 }
+                 return None;
+             }
++            // Explicit generic call (`identity<number>(42)`,
++            // `box.id<text>("s")`): the type arguments pin the
++            // substitution; without splitting them the callee
++            // text found no signature and the call typed as
++            // unknown, bypassing every downstream check.
++            let (name, explicit) = split_explicit_callee(name);
+             if let Some((receiver, method)) = name.rsplit_once('.') {
+                 // Method-call return inference (next-17 residual):
+                 // resolve against the receiver's class when known,
+@@ -2711,10 +2857,24 @@ fn static_expr_type_depth(
+                 let signature = static_expr_type_depth(receiver, vars, signatures, expr_depth + 1)
+                     .and_then(|class| qualified_static_signature(signatures, &class, method))
+                     .or_else(|| signatures.get(method))?;
+-                return static_call_return_type(signature, &args, true, vars, signatures);
++                return static_call_return_type(
++                    signature,
++                    &args,
++                    true,
++                    vars,
++                    signatures,
++                    explicit.as_deref(),
++                );
+             }
+             if let Some(signature) = signatures.get(name) {
+-                return static_call_return_type(signature, &args, false, vars, signatures);
++                return static_call_return_type(
++                    signature,
++                    &args,
++                    false,
++                    vars,
++                    signatures,
++                    explicit.as_deref(),
++                );
+             }
+         }
+     }
+@@ -3000,8 +3160,10 @@ fn infer_static_call_bindings(
+     type_params: &[String],
+     vars: &HashMap<String, String>,
+     signatures: &HashMap<String, StaticSignature>,
++    seed: HashMap<String, String>,
+ ) -> Option<HashMap<String, String>> {
+-    let mut bindings = HashMap::new();
++    let seeded = !seed.is_empty();
++    let mut bindings = seed;
+     // Named arguments bind by parameter name, not position, so a
+     // reordered generic call still infers the same substitution.
+     let mapped = map_static_call_args(args, params).ok()?;
+@@ -3025,6 +3187,14 @@ fn infer_static_call_bindings(
+             continue;
+         }
+         if !infer_generic_substitution(expected, &actual, type_params, &mut bindings, 0) {
++            // With explicit type arguments every parameter is
++            // already pinned, so a disagreeing argument is the
++            // call validator's argument error against the pinned
++            // expectation, not an inconsistent substitution.
++            // Keep the pinned bindings and let that check report.
++            if seeded {
++                continue;
++            }
+             return None;
+         }
+     }
+@@ -3058,12 +3228,23 @@ fn validate_static_call(
+     args: &[String],
+     params: &[Param],
+     type_params: &[String],
++    explicit: Option<&[String]>,
+     vars: &HashMap<String, String>,
+     signatures: &HashMap<String, StaticSignature>,
+     file: &Path,
+     line: usize,
+     column: usize,
+ ) -> Result<(), String> {
++    // Explicit type arguments pin the substitution first (owned
++    // typechecker parity, including its arity wording); argument
++    // inference below must agree or the argument check reports
++    // the pinned expectation. This also covers explicit
++    // arguments on a non-generic callee (expects 0).
++    let seed = match explicit {
++        Some(explicit) => explicit_type_bindings(name, type_params, explicit)
++            .map_err(|error| format!("TypeError at {}:{line}:{column}: {error}", file.display()))?,
++        None => HashMap::new(),
++    };
+     let required = params
+         .iter()
+         .filter(|param| param.default.is_none())
+@@ -3088,7 +3269,7 @@ fn validate_static_call(
+             column
+         )
+     })?;
+-    let bindings = infer_static_call_bindings(args, params, type_params, vars, signatures);
++    let bindings = infer_static_call_bindings(args, params, type_params, vars, signatures, seed);
+     let bindings = if type_params.is_empty() {
+         HashMap::new()
+     } else {
+@@ -3629,13 +3810,57 @@ fn validate_function_calls(
+                 continue;
+             }
+             let prefix = &line[..open];
+-            let name_start = prefix
++            // Explicit generic call: the callee ends in a
++            // type-argument list (`identity<number>(42)`,
++            // `box.id<text>("s")`), so the name sits before the
++            // matching '<', not before '('. Without this the
++            // scan found an empty name and explicit calls skipped
++            // validation entirely (arity, argument types, and
++            // the pinned substitution all unchecked).
++            let explicit = if prefix.trim_end().ends_with('>') {
++                let mut depth = 0i32;
++                let mut angle = None;
++                for (index, ch) in prefix.char_indices().rev() {
++                    match ch {
++                        '>' => depth += 1,
++                        '<' => {
++                            depth -= 1;
++                            if depth == 0 {
++                                angle = Some(index);
++                                break;
++                            }
++                        }
++                        _ => {}
++                    }
++                }
++                angle.and_then(|angle| {
++                    split_type_args(&prefix[angle + 1..prefix.trim_end().len() - 1]).map(|args| {
++                        (
++                            angle,
++                            args.iter()
++                                .map(|arg| {
++                                    arg.chars()
++                                        .filter(|ch| !ch.is_whitespace())
++                                        .collect::<String>()
++                                })
++                                .collect::<Vec<String>>(),
++                        )
++                    })
++                })
++            } else {
++                None
++            };
++            let callee_end = explicit
++                .as_ref()
++                .map(|(angle, _)| *angle)
++                .unwrap_or(prefix.len());
++            let name_start = prefix[..callee_end]
+                 .char_indices()
+                 .rev()
+                 .find(|(_, ch)| !ch.is_ascii_alphanumeric() && *ch != '_')
+                 .map(|(index, _)| index + 1)
+                 .unwrap_or(0);
+-            let name = &prefix[name_start..];
++            let name = &prefix[name_start..callee_end];
+             // A method call on a receiver of known class validates
+             // against that class's method, not a same-named method
+             // of another class (name-only collision).
+@@ -3679,6 +3904,7 @@ fn validate_function_calls(
+                         &args,
+                         params,
+                         &signature.type_params,
++                        explicit.as_ref().map(|(_, args)| args.as_slice()),
+                         &vars,
+                         &signatures,
+                         file,
+@@ -4218,6 +4444,136 @@ mod zepa_error_tests {
+             .expect("result<number, text> parameter and return annotations");
+     }
+ 
++    #[test]
++    fn explicit_generic_call_is_statically_validated() {
++        // Explicit type arguments pin the substitution in the
++        // Rust static checker (owned b2 parity). Previously the
++        // call scan found an empty callee name before '(' and
++        // explicit calls skipped validation entirely: conflicts,
++        // arity, and argument types all passed `zepa check`.
++        let valid = "fn identity<T>(value: T) -> T:\n    return value\nlet result: number = identity<number>(42)\nlet nested: list<number> = identity<list<number>>([1])\n";
++        validate_function_calls(valid, Path::new("main.zp"), &HashMap::new())
++            .expect("explicit generic call with agreeing argument");
++        // Pinned T=text against a number argument.
++        let conflict =
++            "fn identity<T>(value: T) -> T:\n    return value\nlet result = identity<text>(42)\n";
++        let error = validate_function_calls(conflict, Path::new("main.zp"), &HashMap::new())
++            .expect_err("explicit conflict must be rejected");
++        assert!(
++            error.contains("argument 'value' for 'identity' expects text, got number"),
++            "{error}"
++        );
++        assert!(error.contains(":3:14:"), "{error}");
++        // Partial explicit list: rejected until generic defaults
++        // are decided (docs/GENERIC_DEFAULTS_AND_EXPLICIT_ARGS_EN.md).
++        let partial = "fn pair<T, U>(left: T, right: U) -> T:\n    return left\nlet result = pair<number>(1, \"x\")\n";
++        let error = validate_function_calls(partial, Path::new("main.zp"), &HashMap::new())
++            .expect_err("partial explicit type arguments must be rejected");
++        assert!(
++            error.contains("function 'pair' expects 2 type arguments, got 1"),
++            "{error}"
++        );
++        // Explicit arguments on a non-generic callee expect 0.
++        let non_generic =
++            "fn plain(value: number) -> number:\n    return value\nlet result = plain<number>(1)\n";
++        let error = validate_function_calls(non_generic, Path::new("main.zp"), &HashMap::new())
++            .expect_err("explicit arguments on non-generic callee must be rejected");
++        assert!(
++            error.contains("function 'plain' expects 0 type arguments, got 1"),
++            "{error}"
++        );
++        // Unknown explicit type name.
++        let unknown =
++            "fn identity<T>(value: T) -> T:\n    return value\nlet result = identity<banana>(42)\n";
++        let error = validate_function_calls(unknown, Path::new("main.zp"), &HashMap::new())
++            .expect_err("unknown explicit type argument must be rejected");
++        assert!(
++            error.contains("unknown type annotation 'banana'"),
++            "{error}"
++        );
++        // The pinned return type flows into let checking.
++        let signatures = collect_static_signatures(
++            "fn identity<T>(value: T) -> T:\n    return value\n",
++            &HashMap::new(),
++        )
++        .expect("signatures");
++        assert_eq!(
++            static_expr_type("identity<number>(42)", &HashMap::new(), &signatures).as_deref(),
++            Some("number")
++        );
++        // A real comparison after an explicit call still types
++        // as bool; the type-argument brackets are not operators.
++        assert_eq!(
++            static_expr_type("identity<number>(42) < 100", &HashMap::new(), &signatures).as_deref(),
++            Some("bool")
++        );
++        let wrong_let = "fn identity<T>(value: T) -> T:\n    return value\nlet result: text = identity<number>(42)\n";
++        let error = validate_function_calls(wrong_let, Path::new("main.zp"), &HashMap::new())
++            .expect_err("explicit return type must check against the let annotation");
++        assert!(
++            error.contains("variable 'result' expects text, got number"),
++            "{error}"
++        );
++        // Generic method with explicit type arguments.
++        let method = "class Box:\n    fn id<T>(self, value: T) -> T:\n        return value\nlet box = new(\"Box\")\nlet result: text = box.id<text>(\"s\")\n";
++        validate_function_calls(method, Path::new("main.zp"), &HashMap::new())
++            .expect("explicit generic method call");
++        let method_conflict = "class Box:\n    fn id<T>(self, value: T) -> T:\n        return value\nlet box = new(\"Box\")\nlet result = box.id<text>(7)\n";
++        let error = validate_function_calls(method_conflict, Path::new("main.zp"), &HashMap::new())
++            .expect_err("explicit generic method conflict must be rejected");
++        assert!(error.contains("expects text, got number"), "{error}");
++    }
++
++    #[test]
++    fn function_local_class_is_scoped_to_defining_function() {
++        // A class declared inside a function registers in that
++        // function's scope: usable there (methods and field
++        // defaults capture the defining frame), each call
++        // re-registers with its own capture, returned instances
++        // keep their fields, and the name is not visible after
++        // the function returns. Known residual: method dispatch
++        // keys on the class name in the caller's function map,
++        // so a returned instance's methods do not resolve
++        // outside the defining function yet (needs per-instance
++        // class identity; see mega-12 report).
++        let output = run_source(
++            "fn make(seed):\n    class Local:\n        public let value = seed\n        fn get(self):\n            return self.value\n    let local = new(\"Local\")\n    say local.get()\n    return local\nlet first = make(41)\nlet second = make(99)\nsay first.value\nsay second.value\n",
++        )
++        .expect("function-local class should run");
++        assert_eq!(output, "41\n99\n41\n99\n");
++        let error = run_source(
++            "fn make():\n    class Local:\n        fn get(self):\n            return 1\n    return new(\"Local\")\nlet made = make()\nsay made.get()\n",
++        )
++        .expect_err("escaping local-class method is a known residual");
++        assert!(error.contains("undefined method: Local.get"), "{error}");
++        let error = run_source(
++            "fn make():\n    class Local:\n        public let value = 1\n    return new(\"Local\")\nlet made = make()\nlet leaked = new(\"Local\")\n",
++        )
++        .expect_err("local class must not leak to module scope");
++        assert!(error.contains("Local"), "{error}");
++        // A local class shadows a same-named top-level class
++        // inside the function without replacing it outside.
++        let output = run_source(
++            "class Box:\n    public let value = 1\nfn make():\n    class Box:\n        public let value = 2\n    return new(\"Box\")\nlet inner = make()\nlet outer = new(\"Box\")\nsay inner.value\nsay outer.value\n",
++        )
++        .expect("local class shadowing should run");
++        assert_eq!(output, "2\n1\n");
++    }
++
++    #[test]
++    fn signature_diagnostic_column_points_at_header() {
++        // Indented (method) headers report their own column, not
++        // column 1 (diagnostics span parity leftover).
++        let source = "class Box:\n    fn bad(value: banana) -> number:\n        return 1\n";
++        let error = validate_function_signatures(source, Path::new("main.zp"))
++            .expect_err("unknown annotation must be rejected");
++        assert!(error.contains(":2:5:"), "{error}");
++        assert!(
++            error.contains("unknown type annotation 'banana'"),
++            "{error}"
++        );
++    }
++
+     #[test]
+     fn generic_substitution_bridges_result_arities() {
+         let type_params = vec!["T".to_string(), "E".to_string()];
+diff --git a/scripts/bootstrap/verify_b1_frontend_parity.sh b/scripts/bootstrap/verify_b1_frontend_parity.sh
+index b6c97a2..506ae54 100755
+--- a/scripts/bootstrap/verify_b1_frontend_parity.sh
++++ b/scripts/bootstrap/verify_b1_frontend_parity.sh
+@@ -18,6 +18,9 @@
+ #   the 3.14 numeric-dot diagnostic diverged across surfaces.
+ # Fixture census after this batch: Rust .ast.json == Python
+ # .python.ast.json for all 56 parser fixtures.
++# Mega-12 section 6: explicit generic static validation,
++# generic-default/for-else fail-closed pins, function-local
++# class scoping, typed-IR local non-leak.
+ set -euo pipefail
+ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+ cd "$ROOT_DIR"
+@@ -152,6 +155,44 @@ check("seed source db_exec SQL string",
+       result.returncode == 0 and '"output":[0]' in result.stdout,
+       result.stdout[:300] + result.stderr)
+ 
++# 6. Mega-12: explicit generic args statically validated,
++# generic defaults + for/else fail closed with named diagnostics,
++# function-local class scoped, typed-IR locals do not leak.
++def check_source(name, source, ok_when, needle=""):
++    result = run_zepa(["check", "--json"], source)
++    text = result.stdout + result.stderr
++    ok = (result.returncode == 0) if ok_when == "pass" else (result.returncode != 0 and needle in text)
++    check(name, ok, text[:300])
++
++check_source("explicit generic valid",
++             "fn identity<T>(value: T) -> T:\n    return value\nlet r: number = identity<number>(42)\n", "pass")
++check_source("explicit generic conflict",
++             open("bootstrap/fixtures/typecheck/explicit_generic_conflict.zp").read(),
++             "fail", "expects text, got number")
++check_source("explicit generic arity",
++             open("bootstrap/fixtures/typecheck/explicit_generic_arity.zp").read(),
++             "fail", "expects 2 type arguments, got 1")
++check_source("explicit generic non-generic",
++             open("bootstrap/fixtures/typecheck/explicit_generic_non_generic.zp").read(),
++             "fail", "expects 0 type arguments, got 1")
++check_source("generic default deferred",
++             open("bootstrap/fixtures/typecheck/generic_default_deferred.zp").read(),
++             "fail", "invalid generic type parameter 'T = number'")
++check_source("for/else deferred",
++             open("bootstrap/fixtures/typecheck/for_else_deferred.zp").read(),
++             "fail", "for/else is not supported yet")
++result = run_zepa(["run"],
++                  "fn make(seed):\n    class Local:\n        public let value = seed\n        fn get(self):\n            return self.value\n    let local = new(\"Local\")\n    say local.get()\n    return local\nlet a = make(41)\nlet b = make(99)\nsay a.value\nsay b.value\n")
++check("function-local class scoped capture",
++      result.returncode == 0 and result.stdout == "41\n99\n41\n99\n",
++      result.stdout + result.stderr)
++result = run_zepa(["bootstrap", "typed-ir"],
++                  "fn make() -> number:\n    class Local:\n        let item: text = \"x\"\n    let inside = new(\"Local\")\n    return 1\nlet leaked = new(\"Local\")\n")
++check("typed-ir local class does not leak",
++      result.returncode == 0 and '"inferred_type":"Local"' in result.stdout
++      and '"inferred_type":"unknown"' in result.stdout,
++      result.stdout[:300] + result.stderr)
++
+ if failures:
+     print(f"frontend parity gate: {failures} failure(s)")
+     sys.exit(1)
