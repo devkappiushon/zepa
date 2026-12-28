@@ -688,6 +688,9 @@ jobs:
       - name: Verify Zepa-owned C backend Result contract
         run: bash scripts/bootstrap/verify_b4_c_backend_result_contract.sh
 
+      - name: B4 C backend assert gate (M5)
+        run: bash scripts/bootstrap/verify_b4_c_backend_assert.sh
+
       - name: Verify Zepa-owned seed frontend structure
         # Sibling of the seed lowering gate below: same ZEPA_BIN provisioning
         # and test -x guard so the script's SKIP path cannot pass silently.
