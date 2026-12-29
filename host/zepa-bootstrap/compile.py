@@ -380,6 +380,10 @@ def _parse_stmt(lines, idx, indent):
         return {"kind": "let", "name": name, "expr": _parse_expr(expr)}, idx + 1
     if text.startswith("say "):
         return {"kind": "say", "expr": _parse_expr(text[4:].strip())}, idx + 1
+    if text == "return":
+        # Bare return (M5 lowering-gap fix): previously fell through to
+        # an expression statement loading the variable `return`.
+        return {"kind": "return", "expr": None}, idx + 1
     if text.startswith("return "):
         return {"kind": "return", "expr": _parse_expr(text[7:].strip())}, idx + 1
     if "=" in text:
@@ -635,6 +639,18 @@ def compile_program(source):
                         "params": fn["params"], "entry": 0, "end": 0})
         for s in fn["body"]:
             program += _lower(program, s)
+        # Fall-off epilogue (M5 lowering-gap fix): a plain fn whose
+        # body does not end in a return statement previously fell
+        # through into whatever followed the definition (the next
+        # function, main, or its own call site -- an infinite loop
+        # for a void fn called from main). Closures and methods in
+        # seed_lowering.zp already append return_none; plain fns now
+        # do too, unless the last statement is a return (then the
+        # epilogue would be unreachable dead code and every existing
+        # golden would shift). Conditional returns still get the
+        # epilogue because the last statement is not a return.
+        if not fn["body"] or fn["body"][-1]["kind"] != "return":
+            program.append({"op": "return_none"})
         program[fdef_index]["entry"] = fdef_index + 1
         program[fdef_index]["end"] = len(program)
     for s in main:

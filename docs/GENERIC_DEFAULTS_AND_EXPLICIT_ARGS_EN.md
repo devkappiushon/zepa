@@ -1,8 +1,13 @@
 # Generic defaults and explicit type arguments — decision record
 
 Status: explicit arguments implemented (mega-12 static parity);
-generic defaults **not implemented**, pending owner decision.
-`self_hosted=false` unchanged.
+generic defaults implemented in the Rust compiler (finish batch:
+parser, AST `type_defaults`, static checker, typed IR). The owned
+parser/b2 typechecker and Python host still reject defaults — that
+divergence is pinned in `verify_parser_differential.py` and
+`verify_b1_frontend_parity.sh` until those surfaces land, and a B4
+full-evidence rerun is required before landing. `self_hosted=false`
+unchanged.
 
 ## Explicit type arguments (implemented)
 
@@ -17,9 +22,10 @@ Rules, matching the owned typechecker (`bootstrap/b2/typecheck.zp`):
 - The explicit list pins the substitution first; argument inference
   must agree with it. `identity<text>(42)` is
   `argument 'value' for 'identity' expects text, got number`.
-- The list must name every declared parameter exactly once:
-  `function 'pair' expects 2 type arguments, got 1`. Partial lists
-  stay rejected until generic defaults are decided (below).
+- The list names parameters left-to-right. A partial list is
+  accepted only when every remaining parameter has a default
+  (below); otherwise `function 'pair' expects 2 type arguments,
+  got 1`.
 - Explicit arguments on a non-generic callee are an arity error:
   `function 'plain' expects 0 type arguments, got 1` (Rust and
   owned b2, mega-12).
@@ -36,14 +42,17 @@ Fixtures: `bootstrap/fixtures/typecheck/explicit_generic_call.zp`
 `explicit_generic_arity.zp`, `explicit_generic_non_generic.zp`.
 Gate: `scripts/bootstrap/verify_b1_frontend_parity.sh`.
 
-## Generic defaults (decision needed, not implemented)
+## Generic defaults (Rust implemented; owned/Python pending)
 
-`fn f<T = number>(value: T) -> T:` is rejected on every surface
-(Rust, owned, Python; all prefix forms since mega-11) with
-`invalid generic type parameter 'T = number'`. Fixture:
-`bootstrap/fixtures/typecheck/generic_default_deferred.zp`.
+`fn f<T = number>(value: T) -> T:` is accepted by the Rust parser,
+static checker, typed IR, and runtime. The owned parser/b2 and the
+Python host still reject it with
+`invalid generic type parameter 'T = number'` (pinned divergence).
+Fixtures: `generic_default_valid.zp`,
+`generic_default_non_trailing.zp`,
+`generic_default_later_reference.zp` (typecheck fixture folder).
 
-Recommended semantics if the owner approves defaults:
+Semantics as implemented:
 
 1. Trailing only: once a parameter has a default, every later
    parameter must have one (`<T = number, U>` is an error).
@@ -58,11 +67,12 @@ Recommended semantics if the owner approves defaults:
    the parameter; the default applies only when inference leaves
    it unbound (today that is the "inconsistent substitution"
    error, e.g. a parameter used only in the return type).
-5. AST JSON gains `type_defaults` (parallel to `type_params`,
+5. AST JSON carries `type_defaults` (parallel to `type_params`,
    absent when no defaults, matching the `type_args`/`else_branch`
-   convention); typed IR, LSP hover/signature help, owned parser
-   and b2 typechecker, and the Python host must land in the same
-   batch, with a B4 full-evidence rerun.
+   convention). Still owed: owned parser + b2 typechecker, Python
+   host, LSP hover/signature display of defaults, and a B4
+   full-evidence rerun before landing.
 
-Until that decision, defaults and partial explicit lists fail
-closed with the diagnostics above — never silently ignored.
+Invalid defaults (non-trailing, self/later reference, unwritable
+annotation) fail closed with named diagnostics — never silently
+ignored.

@@ -5,8 +5,8 @@
 # M2: malformed source fails closed in run (was: `let = =` / `say (`
 # compiled, printed 0, exit 0; a trailing block header crashed the
 # host). M3: check (no execution) + exact Rust fmt/lint rules.
-# M4: test over explicit *_test.zp files (no list_dir primitive in
-# the seed yet, so no directory discovery) + guest assert() in the
+# M4: test over explicit *_test.zp files or a directory discovered
+# with the list_dir primitive (M5 slice) + guest assert() in the
 # seed VM + doctor. Not CI-wired (ci.yml is Browser-direct); wire
 # next to verify_b4_vm_opcode_coverage when landed, and re-run B4
 # full evidence (seed_lowering/runner/seed_entry/vm are B4 surface).
@@ -133,7 +133,7 @@ expect '\"schema\":\"zepa.test\",\"schema_version\":1,\"scope\":\"seed_frontend\
 expect 'test_filter:{"exit_code":0,"lines":["test result: 1 passed; 0 failed; 1 skipped"]}'
 expect 'test_fail_fast:{"exit_code":1,"lines":["FAIL .zepa-m2m4-fail_test.zp: boom: expected true, got false","test result: 0 passed; 1 failed; 1 skipped"]}'
 expect 'test_no_files:{"exit_code":2'
-expect 'no list_dir primitive'
+expect 'test requires *_test.zp files or a directory containing them'
 expect 'doctor:{"exit_code":0,"lines":["zepa 2.13.0 (seed)"'
 expect 'self_hosted: false'
 expect 'version_still:{"exit_code":0,"lines":["zepa 2.13.0 (seed)"]}'

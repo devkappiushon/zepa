@@ -30,8 +30,8 @@ mod registry_index;
 use parser::{
     annotation_matches, generic_parts, generic_type, is_allowed_annotation,
     is_allowed_annotation_with_type_params, matching_paren,
-    parse_function_name_and_type_parameters, parse_signature, split_static_args, split_type_args,
-    static_literal_type,
+    parse_function_name_type_parameters_and_defaults, parse_signature, split_static_args,
+    split_type_args, static_literal_type,
 };
 #[cfg(feature = "host")]
 mod cli;
@@ -1571,14 +1571,24 @@ fn manifest_value(text: &str, key: &str) -> Option<String> {
 }
 pub(crate) fn parse_static_function_header(
     rest: &str,
-) -> Result<(String, Vec<String>, Vec<Param>, Option<String>), String> {
+) -> Result<
+    (
+        String,
+        Vec<String>,
+        Vec<Option<String>>,
+        Vec<Param>,
+        Option<String>,
+    ),
+    String,
+> {
     let head = rest.trim_end_matches(':').trim();
     let (raw_name, args) = head
         .split_once('(')
         .ok_or("function signature requires parentheses".to_string())?;
-    let (name, type_params) = parse_function_name_and_type_parameters(raw_name)?;
+    let (name, type_params, type_defaults) =
+        parse_function_name_type_parameters_and_defaults(raw_name)?;
     let (params, return_annotation) = parse_signature(args)?;
-    Ok((name, type_params, params, return_annotation))
+    Ok((name, type_params, type_defaults, params, return_annotation))
 }
 
 /// Rest of a function/method header after its keyword prefixes, or
@@ -1683,6 +1693,7 @@ fn static_field_declaration(trimmed: &str) -> Option<(String, Option<String>, Op
 
 fn static_signatures_equal(left: &StaticSignature, right: &StaticSignature) -> bool {
     left.type_params == right.type_params
+        && left.type_defaults == right.type_defaults
         && left.return_annotation == right.return_annotation
         && left.params.len() == right.params.len()
         && left.params.iter().zip(&right.params).all(|(a, b)| {
@@ -1740,7 +1751,7 @@ fn collect_static_signatures(
             continue;
         }
         if let Some(rest) = static_function_header_rest(trimmed) {
-            let (name, type_params, params, return_annotation) =
+            let (name, type_params, type_defaults, params, return_annotation) =
                 parse_static_function_header(rest).map_err(|error| (line_index + 1, error))?;
             let owner = classes.last().map(|(_, class, _)| class.clone());
             entries.push((
@@ -1749,6 +1760,7 @@ fn collect_static_signatures(
                 StaticSignature {
                     params,
                     type_params,
+                    type_defaults,
                     return_annotation,
                 },
             ));
@@ -1782,6 +1794,7 @@ fn collect_static_signatures(
                     StaticSignature {
                         params: Vec::new(),
                         type_params: Vec::new(),
+                        type_defaults: Vec::new(),
                         return_annotation: Some(parent),
                     },
                 );
@@ -1832,6 +1845,7 @@ fn collect_static_signatures(
                 StaticSignature {
                     params: Vec::new(),
                     type_params: Vec::new(),
+                    type_defaults: Vec::new(),
                     return_annotation: Some(kind),
                 },
             );
@@ -1951,18 +1965,29 @@ fn split_explicit_callee(callee: &str) -> (&str, Option<Vec<String>>) {
 }
 
 /// Seed generic bindings from explicit type arguments
-/// (`identity<number>(42)`), mirroring the owned typechecker
-/// (bootstrap/b2/typecheck.zp): the explicit list must name every
-/// declared parameter exactly once — partial lists stay rejected
-/// until generic defaults are decided — and each argument must be
-/// a writable annotation. Argument inference then has to agree
-/// with the pinned bindings instead of overriding them.
+/// (`identity<number>(42)`): each argument must be a writable
+/// annotation and pins its parameter; argument inference then has
+/// to agree instead of overriding. A partial list is accepted only
+/// when every remaining parameter has a default, which fills the
+/// rest left-to-right (a default may reference earlier parameters,
+/// already bound by then). Otherwise the arity error keeps the
+/// established wording.
 fn explicit_type_bindings(
     name: &str,
     type_params: &[String],
+    type_defaults: &[Option<String>],
     explicit: &[String],
 ) -> Result<HashMap<String, String>, String> {
-    if explicit.len() != type_params.len() {
+    let fillable = explicit.len() <= type_params.len()
+        && type_params[explicit.len()..]
+            .iter()
+            .enumerate()
+            .all(|(offset, _)| {
+                type_defaults
+                    .get(explicit.len() + offset)
+                    .is_some_and(Option::is_some)
+            });
+    if !fillable {
         return Err(format!(
             "function '{name}' expects {} type arguments, got {}",
             type_params.len(),
@@ -1976,7 +2001,37 @@ fn explicit_type_bindings(
         }
         bindings.insert(parameter.clone(), actual.clone());
     }
+    fill_generic_defaults(type_params, type_defaults, &mut bindings);
     Ok(bindings)
+}
+
+/// Fill still-unbound parameters from their defaults, in declaration
+/// order so a default referencing an earlier parameter sees that
+/// parameter's explicit/inferred/defaulted binding. Inference and
+/// explicit arguments always win: only absent bindings are filled.
+fn fill_generic_defaults(
+    type_params: &[String],
+    type_defaults: &[Option<String>],
+    bindings: &mut HashMap<String, String>,
+) {
+    for (parameter, default) in type_params.iter().zip(type_defaults.iter()) {
+        if bindings.contains_key(parameter) {
+            continue;
+        }
+        if let Some(default) = default {
+            let references_bound = type_params.iter().all(|referenced| {
+                !default
+                    .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+                    .any(|token| token == referenced)
+                    || bindings.contains_key(referenced)
+            });
+            if references_bound {
+                if let Some(resolved) = substitute_generic_annotation(default, bindings, 0) {
+                    bindings.insert(parameter.clone(), resolved);
+                }
+            }
+        }
+    }
 }
 
 /// Return type of a call against a known signature, substituting
@@ -2008,11 +2063,22 @@ fn static_call_return_type(
         &signature.params[..]
     };
     let seed = match explicit {
-        Some(explicit) => explicit_type_bindings("", &signature.type_params, explicit).ok()?,
+        Some(explicit) => explicit_type_bindings(
+            "",
+            &signature.type_params,
+            &signature.type_defaults,
+            explicit,
+        )
+        .ok()?,
         None => HashMap::new(),
     };
-    let bindings =
+    let mut bindings =
         infer_static_call_bindings(args, params, &signature.type_params, vars, signatures, seed)?;
+    fill_generic_defaults(
+        &signature.type_params,
+        &signature.type_defaults,
+        &mut bindings,
+    );
     if !signature
         .type_params
         .iter()
@@ -2031,8 +2097,8 @@ fn validate_function_signatures(source: &str, file: &Path) -> Result<(), String>
         // columns made CLI JSON/LSP disagree with the source.
         let column = line.len() - line.trim_start().len() + 1;
         if let Some(rest) = static_function_header_rest(trimmed) {
-            let (name, type_params, params, return_annotation) = parse_static_function_header(rest)
-                .map_err(|error| {
+            let (name, type_params, _type_defaults, params, return_annotation) =
+                parse_static_function_header(rest).map_err(|error| {
                     format!(
                         "SyntaxError at {}:{}:{column}: {error}",
                         file.display(),
@@ -2103,7 +2169,7 @@ fn validate_function_returns(source: &str, file: &Path) -> Result<(), String> {
             continue;
         }
         if let Some(rest) = static_function_header_rest(trimmed) {
-            let (name, _type_params, params, return_annotation) =
+            let (name, _type_params, _type_defaults, params, return_annotation) =
                 parse_static_function_header(rest).map_err(|error| {
                     format!(
                         "SyntaxError at {}:{}: {error}",
@@ -3228,6 +3294,7 @@ fn validate_static_call(
     args: &[String],
     params: &[Param],
     type_params: &[String],
+    type_defaults: &[Option<String>],
     explicit: Option<&[String]>,
     vars: &HashMap<String, String>,
     signatures: &HashMap<String, StaticSignature>,
@@ -3241,7 +3308,7 @@ fn validate_static_call(
     // the pinned expectation. This also covers explicit
     // arguments on a non-generic callee (expects 0).
     let seed = match explicit {
-        Some(explicit) => explicit_type_bindings(name, type_params, explicit)
+        Some(explicit) => explicit_type_bindings(name, type_params, type_defaults, explicit)
             .map_err(|error| format!("TypeError at {}:{line}:{column}: {error}", file.display()))?,
         None => HashMap::new(),
     };
@@ -3269,7 +3336,11 @@ fn validate_static_call(
             column
         )
     })?;
-    let bindings = infer_static_call_bindings(args, params, type_params, vars, signatures, seed);
+    let bindings = infer_static_call_bindings(args, params, type_params, vars, signatures, seed)
+        .map(|mut bindings| {
+            fill_generic_defaults(type_params, type_defaults, &mut bindings);
+            bindings
+        });
     let bindings = if type_params.is_empty() {
         HashMap::new()
     } else {
@@ -3651,7 +3722,7 @@ fn validate_function_calls(
             // this, `id(n)` for a `number` parameter typed as
             // unknown and generic substitution falsely failed,
             // while plain mismatches were silently skipped.
-            if let Ok((_, _, params, _)) = parse_static_function_header(rest) {
+            if let Ok((_, _, _, params, _)) = parse_static_function_header(rest) {
                 let previous = vars.clone();
                 for param in &params {
                     if let Some(annotation) = &param.annotation {
@@ -3904,6 +3975,7 @@ fn validate_function_calls(
                         &args,
                         params,
                         &signature.type_params,
+                        &signature.type_defaults,
                         explicit.as_ref().map(|(_, args)| args.as_slice()),
                         &vars,
                         &signatures,
@@ -4464,8 +4536,9 @@ mod zepa_error_tests {
             "{error}"
         );
         assert!(error.contains(":3:14:"), "{error}");
-        // Partial explicit list: rejected until generic defaults
-        // are decided (docs/GENERIC_DEFAULTS_AND_EXPLICIT_ARGS_EN.md).
+        // Partial explicit list without a default for the
+        // remainder: rejected (generic defaults fill only
+        // defaulted parameters).
         let partial = "fn pair<T, U>(left: T, right: U) -> T:\n    return left\nlet result = pair<number>(1, \"x\")\n";
         let error = validate_function_calls(partial, Path::new("main.zp"), &HashMap::new())
             .expect_err("partial explicit type arguments must be rejected");
@@ -4570,6 +4643,40 @@ mod zepa_error_tests {
         assert!(error.contains(":2:5:"), "{error}");
         assert!(
             error.contains("unknown type annotation 'banana'"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn generic_defaults_fill_unbound_and_partial_explicit() {
+        // Default applies when inference leaves the parameter
+        // unbound (return-only U), inference wins when an argument
+        // determines it, and a partial explicit list fills the rest
+        // from defaults. The pinned/defaulted return type flows
+        // into let checking.
+        let valid = "fn wrap<T, U = text>(value: T, fallback: U = \"x\") -> U:\n    return fallback\nlet a: text = wrap(1)\nlet b: bool = wrap(1, true)\nfn pair<T, U = text>(left: T, right: U) -> U:\n    return right\nlet c: text = pair<number>(1, \"x\")\nlet d: bool = pair(1, true)\n";
+        validate_function_calls(valid, Path::new("main.zp"), &HashMap::new())
+            .expect("generic defaults: unbound fill, partial explicit, inference wins");
+        // Defaulted return type is checked, not ignored.
+        let wrong = "fn wrap<T, U = text>(value: T, fallback: U = \"x\") -> U:\n    return fallback\nlet a: number = wrap(1)\n";
+        let error = validate_function_calls(wrong, Path::new("main.zp"), &HashMap::new())
+            .expect_err("defaulted return type must reach let checking");
+        assert!(error.contains("text"), "{error}");
+        // Partial explicit list whose remainder has no default
+        // keeps the established arity diagnostic.
+        let partial = "fn pair<T, U>(left: T, right: U) -> T:\n    return left\nlet result = pair<number>(1, \"x\")\n";
+        let error = validate_function_calls(partial, Path::new("main.zp"), &HashMap::new())
+            .expect_err("partial explicit without default must be rejected");
+        assert!(
+            error.contains("function 'pair' expects 2 type arguments, got 1"),
+            "{error}"
+        );
+        // Too many explicit arguments still fail closed.
+        let too_many = "fn identity<T = number>(value: T) -> T:\n    return value\nlet result = identity<number, text>(42)\n";
+        let error = validate_function_calls(too_many, Path::new("main.zp"), &HashMap::new())
+            .expect_err("excess explicit type arguments must be rejected");
+        assert!(
+            error.contains("function 'identity' expects 1 type arguments, got 2"),
             "{error}"
         );
     }

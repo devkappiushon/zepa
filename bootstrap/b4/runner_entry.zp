@@ -59,7 +59,10 @@ export fn runner_import_path(text):
     return none
 
 export fn runner_resolve_imports(source, seen):
-    let resolved = ""
+    # Stage2 perf: collect parts and join once. Concatenating onto
+    # the growing resolved string per line copies the whole prefix
+    # every line (quadratic in the ~487KB seed subject).
+    let parts = []
     for line in seed_split_lines(source):
         let text = line["text"]
         let import_path = none
@@ -74,12 +77,12 @@ export fn runner_resolve_imports(source, seen):
                 if nested["error"] != none:
                     return nested
                 seen = nested["seen"]
-                resolved = resolved + nested["source"] + "\n"
+                parts = append(parts, nested["source"] + "\n")
         else:
             if line["indent"] == 0 and starts_with(text, "export "):
                 text = substring(text, 7, len(text))
-            resolved = resolved + runner_spaces(line["indent"]) + text + "\n"
-    return {"error": none, "seen": seen, "source": resolved}
+            parts = append(parts, runner_spaces(line["indent"]) + text + "\n")
+    return {"error": none, "seen": seen, "source": join(parts, "")}
 
 export fn runner_run_resolved(source, seen, argv):
     let resolved = runner_resolve_imports(source, seen)
@@ -147,19 +150,20 @@ export fn runner_check_file(path):
     return runner_check_resolved(read_text(path), [path])
 
 export fn runner_raw_lines(source):
+    # Linear split() instead of the quadratic char_at scan (see
+    # seed_split_lines). Trailing-piece trim keeps the old loop's
+    # exact result for fmt/lint line reconstruction.
+    let pieces = split(source, "\n")
+    let count = len(pieces)
+    if source == "" or ends_with(source, "\n"):
+        count = count - 1
     let lines = []
-    let start = 0
-    let n = len(source)
     let i = 0
     while true:
-        if i >= n:
+        if i >= count:
             break
-        if char_at(source, i) == "\n":
-            lines = append(lines, substring(source, start, i))
-            start = i + 1
+        lines = append(lines, pieces[i])
         i = i + 1
-    if start < n:
-        lines = append(lines, substring(source, start, n))
     return lines
 
 export fn runner_format_line(line):

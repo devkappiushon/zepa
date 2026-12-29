@@ -436,6 +436,7 @@ pub(crate) const PUBLIC_BUILTINS: &[PublicBuiltin] = &[
     stable_builtin!("write_text", "filesystem"),
     stable_builtin!("read_lines", "filesystem"),
     stable_builtin!("write_lines", "filesystem"),
+    stable_builtin!("list_dir", "filesystem"),
     stable_builtin!("file_metadata", "filesystem"),
     stable_builtin!("atomic_write", "filesystem"),
     stable_builtin!("web_static", "filesystem"),

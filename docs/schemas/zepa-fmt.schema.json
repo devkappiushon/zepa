@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zepa.dev/schemas/zepa-fmt.schema.json",
+  "title": "zepa fmt --json envelope (schema_version 1, frozen)",
+  "type": "object",
+  "required": ["ok", "schema", "schema_version", "diagnostics"],
+  "properties": {
+    "ok": {"type": "boolean"},
+    "schema": {"const": "zepa.fmt"},
+    "schema_version": {"const": 1},
+    "path": {"type": "string"},
+    "check": {"type": "boolean"},
+    "changed": {"type": "boolean"},
+    "diagnostics": {"type": "array", "items": {"$ref": "zepa-diagnostic.schema.json"}}
+  },
+  "additionalProperties": true
+}

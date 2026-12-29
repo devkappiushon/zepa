@@ -255,7 +255,9 @@ FIXTURES = [
             {"op": "dup"},
             {"op": "call", "name": "is_some", "argc": 1},
             {"op": "print"},
-            {"op": "pop"},
+            # No pop here: dup + is_some + print leaves the original
+            # option on the stack for unwrap (the old pop discarded
+            # it and unwrap read an empty stack, printing 0).
             {"op": "call", "name": "unwrap", "argc": 1},
             {"op": "print"},
             {"op": "call", "name": "none", "argc": 0},
@@ -321,7 +323,34 @@ FIXTURES = [
             {"op": "print"},
             {"op": "halt"},
         ],
-        ["42", "zap", "[1, 2, 3]", "{a: 10}", "ZAP-DIAG-001 bad input", "1", "1", "hello zap", "0"],
+        ["42", '"zap"', "[1,2,3]", '{"a":10}', "ZAP-DIAG-001 bad input", "1", "1", "hello zap", "0"],
+    ),
+    (
+        # M5: class_def/field_*/method_call in the owned backend
+        # (seed-lowering shape for class Point with __init__/get).
+        "class_point",
+        [
+            {"op": "class_def", "name": "Point", "base": None, "parents": [], "end": 11},
+            {"op": "function_def", "name": "__init__", "owner": "Point", "params": ["self", "x"], "entry": 2, "end": 8},
+            {"op": "const", "value": 0},
+            {"op": "field_store", "receiver": "self", "field": "x"},
+            {"op": "load", "name": "x"},
+            {"op": "field_store", "receiver": "self", "field": "x"},
+            {"op": "load", "name": "self"},
+            {"op": "return_value"},
+            {"op": "function_def", "name": "get", "owner": "Point", "params": ["self"], "entry": 9, "end": 11},
+            {"op": "field_load", "receiver": "self", "field": "x"},
+            {"op": "return_value"},
+            {"op": "const", "value": 7},
+            {"op": "call", "name": "Point", "argc": 1},
+            {"op": "store", "name": "p"},
+            {"op": "field_load", "receiver": "p", "field": "x"},
+            {"op": "print"},
+            {"op": "method_call", "receiver": "p", "method": "get", "argc": 0},
+            {"op": "print"},
+            {"op": "halt"},
+        ],
+        ["7", "7"],
     ),
 ]
 

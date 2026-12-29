@@ -299,6 +299,7 @@ fn collect_module_signatures(
             Stmt::Function {
                 name,
                 type_params,
+                type_defaults,
                 params,
                 return_type,
                 exported: true,
@@ -316,6 +317,7 @@ fn collect_module_signatures(
                             })
                             .collect(),
                         type_params,
+                        type_defaults,
                         return_annotation: return_type,
                     },
                 );
@@ -2745,7 +2747,7 @@ fn test_report_json(results: &[TestResult], skipped: usize) -> String {
         .collect::<Vec<_>>()
         .join(",");
     format!(
-        "{{\"ok\":{},\"schema\":\"zepa.test\",\"schema_version\":1,\"passed\":{passed},\"failed\":{failed},\"skipped\":{skipped},\"tests\":[{cases}]}}",
+        "{{\"ok\":{},\"schema\":\"zepa.test\",\"schema_version\":1,\"passed\":{passed},\"failed\":{failed},\"skipped\":{skipped},\"tests\":[{cases}],\"diagnostics\":[]}}",
         failed == 0
     )
 }

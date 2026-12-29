@@ -156,7 +156,7 @@ check("seed source db_exec SQL string",
       result.stdout[:300] + result.stderr)
 
 # 6. Mega-12: explicit generic args statically validated,
-# generic defaults + for/else fail closed with named diagnostics,
+# generic defaults accepted by Rust (owned pinned divergent), for/else fail closed,
 # function-local class scoped, typed-IR locals do not leak.
 def check_source(name, source, ok_when, needle=""):
     result = run_zepa(["check", "--json"], source)
@@ -175,9 +175,17 @@ check_source("explicit generic arity",
 check_source("explicit generic non-generic",
              open("bootstrap/fixtures/typecheck/explicit_generic_non_generic.zp").read(),
              "fail", "expects 0 type arguments, got 1")
-check_source("generic default deferred",
-             open("bootstrap/fixtures/typecheck/generic_default_deferred.zp").read(),
-             "fail", "invalid generic type parameter 'T = number'")
+# Generic defaults: Rust static checker accepts (finish batch);
+# owned parser rejection is pinned separately above until it lands.
+check_source("generic default valid",
+             open("bootstrap/fixtures/typecheck/generic_default_valid.zp").read(),
+             "pass")
+check_source("generic default non-trailing",
+             open("bootstrap/fixtures/typecheck/generic_default_non_trailing.zp").read(),
+             "fail", "without a default follows a parameter with a default")
+check_source("generic default later reference",
+             open("bootstrap/fixtures/typecheck/generic_default_later_reference.zp").read(),
+             "fail", "invalid generic type parameter default")
 check_source("for/else deferred",
              open("bootstrap/fixtures/typecheck/for_else_deferred.zp").read(),
              "fail", "for/else is not supported yet")
@@ -196,5 +204,5 @@ check("typed-ir local class does not leak",
 if failures:
     print(f"frontend parity gate: {failures} failure(s)")
     sys.exit(1)
-print("frontend parity gate passed: Rust/owned/Python/seed agree")
+print("frontend parity gate passed (generic defaults: Rust-only, owned divergence pinned)")
 PYEOF

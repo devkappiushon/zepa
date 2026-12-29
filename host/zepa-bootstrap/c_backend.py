@@ -62,6 +62,11 @@ _BYTECODE_SUPPORTED_OPS = frozenset((
     "return_value", "str_concat", "struct_field_names", "struct_get",
     "struct_has_field", "struct_new", "struct_set", "store", "subtract", "load",
     "try_begin", "try_end",
+    # M5 lowering-gap fix: class/field/method opcodes emitted by
+    # seed_lowering.zp (frontend f3/f4) were unsupported here and in
+    # c_backend.zp, so any class program failed C emission.
+    "class_def", "field_load", "field_load_value", "field_load_path",
+    "field_store", "field_store_path", "method_call", "super_call",
 ))
 
 
@@ -159,6 +164,11 @@ _BUILTIN_SPECS = {
     # here is the 2-arg form; argc==1 is special-cased at dispatch
     # (like range) and other argc fails with the seed VM message.
     "assert": (2, "assert_builtin(bi_args[0], bi_args[1])"),
+    # process_run (M5 exec slice): Rust + seed VM accept
+    # process_run(command, [args][, timeout_ms]) deadline arg > env > 10s.
+    "process_run": (2, "process_run_builtin(bi_args[0], bi_args[1], NULL)"),
+    # list_dir (M5 slice): manifest parity 63.
+    "list_dir": (1, "list_dir_value(bi_args[0]->str ? bi_args[0]->str : \"\")"),
 }
 
 
@@ -237,6 +247,10 @@ def _validate_instruction(instruction, index, instruction_count):
                 and not isinstance(instruction["binding"], str):
             raise BytecodeValidationError(
                 "instruction %d binding must be a string or null" % index)
+        if "owner" in instruction and instruction["owner"] is not None \
+                and not isinstance(instruction["owner"], str):
+            raise BytecodeValidationError(
+                "instruction %d function owner must be a string" % index)
         captures = instruction.get("captures", [])
         if not isinstance(captures, list) or not all(isinstance(c, str) for c in captures):
             raise BytecodeValidationError(
@@ -254,6 +268,54 @@ def _validate_instruction(instruction, index, instruction_count):
         _require_int(
             instruction.get("count", 0), "instruction %d make_list count" % index,
             minimum=0, maximum=64)
+
+    if op == "class_def":
+        if not isinstance(instruction.get("name"), str):
+            raise BytecodeValidationError(
+                "instruction %d class name must be a string" % index)
+        _require_int(
+            instruction.get("end"), "instruction %d class end" % index,
+            minimum=0, maximum=instruction_count)
+        parents = instruction.get("parents", [])
+        if not isinstance(parents, list) or not all(
+                isinstance(x, str) for x in parents):
+            raise BytecodeValidationError(
+                "instruction %d class parents must be strings" % index)
+
+    if op in ("field_load", "field_store"):
+        if not isinstance(instruction.get("receiver"), str) or not isinstance(
+                instruction.get("field"), str):
+            raise BytecodeValidationError(
+                "instruction %d %s needs receiver/field strings" % (index, op))
+
+    if op == "field_load_value":
+        if not isinstance(instruction.get("field"), str):
+            raise BytecodeValidationError(
+                "instruction %d field_load_value needs a field string" % index)
+
+    if op in ("field_load_path", "field_store_path"):
+        path = instruction.get("path")
+        if not isinstance(path, list) or len(path) < 2 or not all(
+                isinstance(x, str) for x in path):
+            raise BytecodeValidationError(
+                "instruction %d %s needs a path of >=2 strings" % (index, op))
+
+    if op == "method_call":
+        if not isinstance(instruction.get("receiver"), str) or not isinstance(
+                instruction.get("method"), str):
+            raise BytecodeValidationError(
+                "instruction %d method_call needs receiver/method" % index)
+        _require_int(
+            instruction.get("argc", 0), "instruction %d method argc" % index,
+            minimum=0)
+
+    if op == "super_call":
+        if not isinstance(instruction.get("method"), str):
+            raise BytecodeValidationError(
+                "instruction %d super_call needs a method" % index)
+        _require_int(
+            instruction.get("argc", 0), "instruction %d super argc" % index,
+            minimum=0)
 
 
 def _canonical_instructions(bytecode):
@@ -336,6 +398,465 @@ def build_native_binary_from_bytecode_file(bytecode_path, out_prefix, compiler=N
 
 
 _DB_BUILTINS = frozenset(("db_open", "db_exec", "db_query", "db_close"))
+
+def _emit_list_dir_runtime(lines):
+    """Append the list_dir runtime (only for list_dir programs)."""
+    lines.append("/* list_dir (M5 slice): sorted entry names, names only, . and .. excluded,")
+    lines.append("   cap 4096 (over-cap fails, never truncates); missing / regular-file /")
+    lines.append("   empty path returns the error value list_dir_failed, mirroring the seed")
+    lines.append("   VM and the owned backend. No workspace confinement in the C seed (same")
+    lines.append("   documented divergence as read_file/db_*); the Rust host builtin is")
+    lines.append("   capability-gated and workspace-confined. Windows uses FindFirstFileA")
+    lines.append("   so emitted C compiles under MSVC (no dirent.h); an empty directory is")
+    lines.append("   a successful empty list there too. Emitted only for list_dir programs. */")
+    lines.append("#ifdef _WIN32")
+    lines.append("#ifndef WIN32_LEAN_AND_MEAN")
+    lines.append("#define WIN32_LEAN_AND_MEAN")
+    lines.append("#endif")
+    lines.append("#include <windows.h>")
+    lines.append("#else")
+    lines.append("#include <dirent.h>")
+    lines.append("#endif")
+    lines.append("#define ZEPA_LIST_DIR_MAX 4096")
+    lines.append("static int list_dir_name_compare(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }")
+    lines.append("static value *list_dir_value(const char *path) {")
+    lines.append("  if (path == NULL || path[0] == 0) return verr(\"list_dir_failed\");")
+    lines.append("  char **names = NULL;")
+    lines.append("  size_t count = 0;")
+    lines.append("  size_t cap = 0;")
+    lines.append("  int failed = 0;")
+    lines.append("#ifdef _WIN32")
+    lines.append("  size_t plen = strlen(path);")
+    lines.append("  char *pattern = (char *)malloc(plen + 3);")
+    lines.append("  if (pattern == NULL) return verr(\"list_dir_failed\");")
+    lines.append("  memcpy(pattern, path, plen);")
+    lines.append("  if (pattern[plen - 1] != '/' && pattern[plen - 1] != '\\\\') pattern[plen++] = '/';")
+    lines.append("  pattern[plen++] = '*';")
+    lines.append("  pattern[plen] = 0;")
+    lines.append("  WIN32_FIND_DATAA data;")
+    lines.append("  HANDLE handle = FindFirstFileA(pattern, &data);")
+    lines.append("  free(pattern);")
+    lines.append("  if (handle == INVALID_HANDLE_VALUE) { DWORD attrs = GetFileAttributesA(path); if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) return vlist(); return verr(\"list_dir_failed\"); }")
+    lines.append("  do {")
+    lines.append("    const char *entry_name = data.cFileName;")
+    lines.append("#else")
+    lines.append("  DIR *dir = opendir(path);")
+    lines.append("  if (dir == NULL) return verr(\"list_dir_failed\");")
+    lines.append("  struct dirent *entry;")
+    lines.append("  while (!failed && (entry = readdir(dir)) != NULL) {")
+    lines.append("    const char *entry_name = entry->d_name;")
+    lines.append("#endif")
+    lines.append("    if (strcmp(entry_name, \".\") != 0 && strcmp(entry_name, \"..\") != 0) {")
+    lines.append("      if (count >= ZEPA_LIST_DIR_MAX) { failed = 1; break; }")
+    lines.append("      if (count == cap) { cap = cap ? cap * 2 : 16; char **grown = (char **)realloc(names, sizeof(char *) * cap); if (grown == NULL) { failed = 1; break; } names = grown; }")
+    lines.append("      size_t name_len = strlen(entry_name);")
+    lines.append("      names[count] = (char *)malloc(name_len + 1);")
+    lines.append("      if (names[count] == NULL) { failed = 1; break; }")
+    lines.append("      memcpy(names[count], entry_name, name_len + 1);")
+    lines.append("      count++;")
+    lines.append("    }")
+    lines.append("#ifdef _WIN32")
+    lines.append("  } while (!failed && FindNextFileA(handle, &data));")
+    lines.append("  FindClose(handle);")
+    lines.append("#else")
+    lines.append("  }")
+    lines.append("  closedir(dir);")
+    lines.append("#endif")
+    lines.append("  if (failed) { size_t i; for (i = 0; i < count; ++i) free(names[i]); free(names); return verr(\"list_dir_failed\"); }")
+    lines.append("  if (count > 1) qsort(names, count, sizeof(char *), list_dir_name_compare);")
+    lines.append("  value *out = vlist();")
+    lines.append("  size_t i;")
+    lines.append("  for (i = 0; i < count; ++i) { list_push(out, vstr(names[i])); free(names[i]); }")
+    lines.append("  free(names);")
+    lines.append("  return out;")
+    lines.append("}")
+    lines.append("")
+
+def _emit_process_runtime(lines):
+    """Append the process_run runtime (only for process_run programs)."""
+    lines.append("/* process_run (M5 exec slice): direct exec, NO shell, mirroring the")
+    lines.append("   Rust reference evaluator (native/src/evaluator.rs process_run):")
+    lines.append("   capability-gated by ZEPA_UNTRUSTED=1 (legacy ZAP_UNTRUSTED=1),")
+    lines.append("   stdin from the null device, stdout/stderr captured separately,")
+    lines.append("   deadline with process-group/tree kill (default 10000 ms;")
+    lines.append("   process_run(cmd, args, timeout_ms) arg wins, else env")
+    lines.append("   ZEPA_PROCESS_TIMEOUT_MS, cap 3600000 ms), 1 MiB cap per")
+    lines.append("   stream, non-UTF-8 output rejected. Result map fields are")
+    lines.append("   status/success/stdout/stderr, exactly as in Rust. Emitted only")
+    lines.append("   for programs that call process_run. */")
+    lines.append("#define ZEPA_PROCESS_OUTPUT_MAX 1048576")
+    lines.append("#define ZEPA_PROCESS_TIMEOUT_DEFAULT_MS 10000")
+    lines.append("#define ZEPA_PROCESS_TIMEOUT_MAX_MS 3600000")
+    lines.append("typedef struct { char *data; size_t len; size_t cap; int exceeded; } zpr_buf;")
+    lines.append("typedef struct { long status; int success; zpr_buf out; zpr_buf err; } zpr_result;")
+    lines.append("static int zpr_untrusted(void) {")
+    lines.append("  const char *v = getenv(\"ZEPA_UNTRUSTED\");")
+    lines.append("  if (v != NULL) return strcmp(v, \"1\") == 0;")
+    lines.append("  v = getenv(\"ZAP_UNTRUSTED\");")
+    lines.append("  return v != NULL && strcmp(v, \"1\") == 0;")
+    lines.append("}")
+    lines.append("static int zpr_timeout_ms(int has_requested, long requested_ms, long *out_ms, char *errbuf, size_t errcap) {")
+    lines.append("  /* Deadline: explicit timeout_ms arg wins, else env")
+    lines.append("     ZEPA_PROCESS_TIMEOUT_MS (legacy ZAP_...), else 10000 ms.")
+    lines.append("     Valid range 1..ZEPA_PROCESS_TIMEOUT_MAX_MS. Mirrors the Rust")
+    lines.append("     process_timeout_ms helper exactly, messages included. */")
+    lines.append("  if (has_requested) {")
+    lines.append("    if (requested_ms < 1 || requested_ms > ZEPA_PROCESS_TIMEOUT_MAX_MS) {")
+    lines.append("      snprintf(errbuf, errcap, \"process_run expects a positive integer timeout_ms up to 3600000\");")
+    lines.append("      return -1;")
+    lines.append("    }")
+    lines.append("    *out_ms = requested_ms;")
+    lines.append("    return 0;")
+    lines.append("  }")
+    lines.append("  const char *v = getenv(\"ZEPA_PROCESS_TIMEOUT_MS\");")
+    lines.append("  if (v == NULL) v = getenv(\"ZAP_PROCESS_TIMEOUT_MS\");")
+    lines.append("  if (v == NULL) { *out_ms = ZEPA_PROCESS_TIMEOUT_DEFAULT_MS; return 0; }")
+    lines.append("  long parsed = 0;")
+    lines.append("  if (*v == 0) {")
+    lines.append("    snprintf(errbuf, errcap, \"process_run ZEPA_PROCESS_TIMEOUT_MS must be a positive integer up to 3600000\");")
+    lines.append("    return -1;")
+    lines.append("  }")
+    lines.append("  for (const char *p = v; *p; p++) {")
+    lines.append("    if (*p < '0' || *p > '9') {")
+    lines.append("      snprintf(errbuf, errcap, \"process_run ZEPA_PROCESS_TIMEOUT_MS must be a positive integer up to 3600000\");")
+    lines.append("      return -1;")
+    lines.append("    }")
+    lines.append("    parsed = parsed * 10 + (*p - '0');")
+    lines.append("    if (parsed > ZEPA_PROCESS_TIMEOUT_MAX_MS) {")
+    lines.append("      snprintf(errbuf, errcap, \"process_run ZEPA_PROCESS_TIMEOUT_MS must be a positive integer up to 3600000\");")
+    lines.append("      return -1;")
+    lines.append("    }")
+    lines.append("  }")
+    lines.append("  if (parsed < 1) {")
+    lines.append("    snprintf(errbuf, errcap, \"process_run ZEPA_PROCESS_TIMEOUT_MS must be a positive integer up to 3600000\");")
+    lines.append("    return -1;")
+    lines.append("  }")
+    lines.append("  *out_ms = parsed;")
+    lines.append("  return 0;")
+    lines.append("}")
+    lines.append("static void zpr_timeout_error(char *errbuf, size_t errcap, long timeout_ms) {")
+    lines.append("  if (timeout_ms % 1000 == 0) snprintf(errbuf, errcap, \"process_run exceeded the %ld second limit\", timeout_ms / 1000);")
+    lines.append("  else snprintf(errbuf, errcap, \"process_run exceeded the %ld millisecond limit\", timeout_ms);")
+    lines.append("}")
+    lines.append("static void zpr_buf_init(zpr_buf *b) { b->data = NULL; b->len = 0; b->cap = 0; b->exceeded = 0; }")
+    lines.append("static void zpr_buf_free(zpr_buf *b) { free(b->data); b->data = NULL; b->len = 0; b->cap = 0; }")
+    lines.append("static int zpr_buf_append(zpr_buf *b, const char *chunk, size_t n) {")
+    lines.append("  if (b->len >= ZEPA_PROCESS_OUTPUT_MAX) { if (n > 0) b->exceeded = 1; return 1; }")
+    lines.append("  if (n > ZEPA_PROCESS_OUTPUT_MAX - b->len) { b->exceeded = 1; n = ZEPA_PROCESS_OUTPUT_MAX - b->len; }")
+    lines.append("  if (b->len + n + 1 > b->cap) {")
+    lines.append("    size_t cap = b->cap ? b->cap : 8192;")
+    lines.append("    while (cap < b->len + n + 1) cap *= 2;")
+    lines.append("    char *next = (char *)realloc(b->data, cap);")
+    lines.append("    if (next == NULL) return 0;")
+    lines.append("    b->data = next; b->cap = cap;")
+    lines.append("  }")
+    lines.append("  memcpy(b->data + b->len, chunk, n);")
+    lines.append("  b->len += n;")
+    lines.append("  b->data[b->len] = 0;")
+    lines.append("  return 1;")
+    lines.append("}")
+    lines.append("static const char *zpr_buf_text(zpr_buf *b) { return b->data ? b->data : \"\"; }")
+    lines.append("static int zpr_utf8_valid(const unsigned char *s, size_t n) {")
+    lines.append("  size_t i = 0;")
+    lines.append("  while (i < n) {")
+    lines.append("    unsigned char c = s[i];")
+    lines.append("    size_t extra; unsigned long cp; unsigned long min_cp;")
+    lines.append("    if (c < 0x80) { i++; continue; }")
+    lines.append("    if ((c & 0xE0) == 0xC0) { extra = 1; cp = c & 0x1F; min_cp = 0x80; }")
+    lines.append("    else if ((c & 0xF0) == 0xE0) { extra = 2; cp = c & 0x0F; min_cp = 0x800; }")
+    lines.append("    else if ((c & 0xF8) == 0xF0) { extra = 3; cp = c & 0x07; min_cp = 0x10000; }")
+    lines.append("    else return 0;")
+    lines.append("    if (i + extra >= n) return 0;")
+    lines.append("    for (size_t k = 1; k <= extra; k++) {")
+    lines.append("      unsigned char cc = s[i + k];")
+    lines.append("      if ((cc & 0xC0) != 0x80) return 0;")
+    lines.append("      cp = (cp << 6) | (cc & 0x3F);")
+    lines.append("    }")
+    lines.append("    if (cp < min_cp || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return 0;")
+    lines.append("    i += extra + 1;")
+    lines.append("  }")
+    lines.append("  return 1;")
+    lines.append("}")
+    lines.append("static int zpr_finish(zpr_result *res, char *errbuf, size_t errcap) {")
+    lines.append("  if (res->out.exceeded || res->err.exceeded) {")
+    lines.append("    snprintf(errbuf, errcap, \"process_run output exceeds the %d byte limit\", ZEPA_PROCESS_OUTPUT_MAX);")
+    lines.append("    return -1;")
+    lines.append("  }")
+    lines.append("  if (!zpr_utf8_valid((const unsigned char *)zpr_buf_text(&res->out), res->out.len)) {")
+    lines.append("    snprintf(errbuf, errcap, \"process_run stdout is not UTF-8\");")
+    lines.append("    return -1;")
+    lines.append("  }")
+    lines.append("  if (!zpr_utf8_valid((const unsigned char *)zpr_buf_text(&res->err), res->err.len)) {")
+    lines.append("    snprintf(errbuf, errcap, \"process_run stderr is not UTF-8\");")
+    lines.append("    return -1;")
+    lines.append("  }")
+    lines.append("  return 0;")
+    lines.append("}")
+    lines.append("#ifdef _WIN32")
+    lines.append("#ifndef WIN32_LEAN_AND_MEAN")
+    lines.append("#define WIN32_LEAN_AND_MEAN")
+    lines.append("#endif")
+    lines.append("#include <windows.h>")
+    lines.append("typedef struct { HANDLE pipe; zpr_buf *buf; int oom; } zpr_reader;")
+    lines.append("static DWORD WINAPI zpr_reader_main(LPVOID arg) {")
+    lines.append("  zpr_reader *r = (zpr_reader *)arg;")
+    lines.append("  char chunk[8192]; DWORD got = 0;")
+    lines.append("  while (ReadFile(r->pipe, chunk, sizeof(chunk), &got, NULL) && got > 0) {")
+    lines.append("    if (!zpr_buf_append(r->buf, chunk, (size_t)got)) { r->oom = 1; break; }")
+    lines.append("  }")
+    lines.append("  return 0;")
+    lines.append("}")
+    lines.append("static int zpr_cmdline_append(char **buf, size_t *len, size_t *cap, const char *arg, int first) {")
+    lines.append("  /* Windows command-line quoting (CreateProcess, no shell): quote")
+    lines.append("     when empty or containing space/tab/quote; backslashes before a")
+    lines.append("     quote or the closing quote are doubled. */")
+    lines.append("  int quote = arg[0] == 0;")
+    lines.append("  for (const char *p = arg; *p; p++) if (*p == ' ' || *p == '\\t' || *p == '\"') quote = 1;")
+    lines.append("  size_t need = *len + strlen(arg) * 2 + 4;")
+    lines.append("  if (need > *cap) {")
+    lines.append("    size_t next_cap = *cap ? *cap : 256;")
+    lines.append("    while (next_cap < need) next_cap *= 2;")
+    lines.append("    char *next = (char *)realloc(*buf, next_cap);")
+    lines.append("    if (next == NULL) return 0;")
+    lines.append("    *buf = next; *cap = next_cap;")
+    lines.append("  }")
+    lines.append("  char *w = *buf + *len;")
+    lines.append("  if (!first) *w++ = ' ';")
+    lines.append("  if (quote) *w++ = '\"';")
+    lines.append("  size_t slashes = 0;")
+    lines.append("  for (const char *p = arg; *p; p++) {")
+    lines.append("    if (*p == '\\\\') { slashes++; continue; }")
+    lines.append("    if (*p == '\"') {")
+    lines.append("      for (size_t k = 0; k < slashes * 2 + 1; k++) *w++ = '\\\\';")
+    lines.append("      *w++ = '\"';")
+    lines.append("    } else {")
+    lines.append("      for (size_t k = 0; k < slashes; k++) *w++ = '\\\\';")
+    lines.append("      *w++ = *p;")
+    lines.append("    }")
+    lines.append("    slashes = 0;")
+    lines.append("  }")
+    lines.append("  if (quote) { for (size_t k = 0; k < slashes * 2; k++) *w++ = '\\\\'; *w++ = '\"'; }")
+    lines.append("  else { for (size_t k = 0; k < slashes; k++) *w++ = '\\\\'; }")
+    lines.append("  *w = 0;")
+    lines.append("  *len = (size_t)(w - *buf);")
+    lines.append("  return 1;")
+    lines.append("}")
+    lines.append("static int zpr_run(const char *command, char **argv, int argc, long timeout_ms, zpr_result *res, char *errbuf, size_t errcap) {")
+    lines.append("  (void)argc;")
+    lines.append("  char *cmdline = NULL; size_t cmdlen = 0; size_t cmdcap = 0;")
+    lines.append("  for (int i = 0; argv[i] != NULL; i++) {")
+    lines.append("    if (!zpr_cmdline_append(&cmdline, &cmdlen, &cmdcap, argv[i], i == 0)) {")
+    lines.append("      free(cmdline);")
+    lines.append("      snprintf(errbuf, errcap, \"process_run failed to start: out of memory\");")
+    lines.append("      return -1;")
+    lines.append("    }")
+    lines.append("  }")
+    lines.append("  SECURITY_ATTRIBUTES sa; sa.nLength = sizeof(sa); sa.lpSecurityDescriptor = NULL; sa.bInheritHandle = TRUE;")
+    lines.append("  HANDLE out_read = NULL, out_write = NULL, err_read = NULL, err_write = NULL;")
+    lines.append("  HANDLE nul = CreateFileA(\"NUL\", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);")
+    lines.append("  if (nul == INVALID_HANDLE_VALUE || !CreatePipe(&out_read, &out_write, &sa, 0) || !CreatePipe(&err_read, &err_write, &sa, 0)) {")
+    lines.append("    snprintf(errbuf, errcap, \"process_run failed to start: error %lu\", (unsigned long)GetLastError());")
+    lines.append("    free(cmdline);")
+    lines.append("    return -1;")
+    lines.append("  }")
+    lines.append("  SetHandleInformation(out_read, HANDLE_FLAG_INHERIT, 0);")
+    lines.append("  SetHandleInformation(err_read, HANDLE_FLAG_INHERIT, 0);")
+    lines.append("  STARTUPINFOA si; PROCESS_INFORMATION pi;")
+    lines.append("  memset(&si, 0, sizeof(si)); memset(&pi, 0, sizeof(pi));")
+    lines.append("  si.cb = sizeof(si);")
+    lines.append("  si.dwFlags = STARTF_USESTDHANDLES;")
+    lines.append("  si.hStdInput = nul; si.hStdOutput = out_write; si.hStdError = err_write;")
+    lines.append("  BOOL started = CreateProcessA(NULL, cmdline, NULL, NULL, TRUE, CREATE_SUSPENDED, NULL, NULL, &si, &pi);")
+    lines.append("  free(cmdline);")
+    lines.append("  CloseHandle(out_write); CloseHandle(err_write); CloseHandle(nul);")
+    lines.append("  if (!started) {")
+    lines.append("    snprintf(errbuf, errcap, \"process_run failed to start: error %lu\", (unsigned long)GetLastError());")
+    lines.append("    CloseHandle(out_read); CloseHandle(err_read);")
+    lines.append("    return -1;")
+    lines.append("  }")
+    lines.append("  HANDLE job = CreateJobObjectA(NULL, NULL);")
+    lines.append("  if (job != NULL) AssignProcessToJobObject(job, pi.hProcess);")
+    lines.append("  ResumeThread(pi.hThread);")
+    lines.append("  zpr_reader out_reader; out_reader.pipe = out_read; out_reader.buf = &res->out; out_reader.oom = 0;")
+    lines.append("  zpr_reader err_reader; err_reader.pipe = err_read; err_reader.buf = &res->err; err_reader.oom = 0;")
+    lines.append("  HANDLE threads[2];")
+    lines.append("  threads[0] = CreateThread(NULL, 0, zpr_reader_main, &out_reader, 0, NULL);")
+    lines.append("  threads[1] = CreateThread(NULL, 0, zpr_reader_main, &err_reader, 0, NULL);")
+    lines.append("  DWORD wait = WaitForSingleObject(pi.hProcess, (DWORD)timeout_ms);")
+    lines.append("  int timed_out = wait == WAIT_TIMEOUT;")
+    lines.append("  if (timed_out) {")
+    lines.append("    if (job != NULL) TerminateJobObject(job, 1);")
+    lines.append("    TerminateProcess(pi.hProcess, 1);")
+    lines.append("    WaitForSingleObject(pi.hProcess, INFINITE);")
+    lines.append("  }")
+    lines.append("  DWORD code = 0;")
+    lines.append("  GetExitCodeProcess(pi.hProcess, &code);")
+    lines.append("  WaitForMultipleObjects(2, threads, TRUE, INFINITE);")
+    lines.append("  CloseHandle(threads[0]); CloseHandle(threads[1]);")
+    lines.append("  CloseHandle(out_read); CloseHandle(err_read);")
+    lines.append("  CloseHandle(pi.hThread); CloseHandle(pi.hProcess);")
+    lines.append("  if (job != NULL) CloseHandle(job);")
+    lines.append("  (void)command;")
+    lines.append("  if (timed_out) {")
+    lines.append("    zpr_timeout_error(errbuf, errcap, timeout_ms);")
+    lines.append("    return -1;")
+    lines.append("  }")
+    lines.append("  if (out_reader.oom || err_reader.oom) {")
+    lines.append("    snprintf(errbuf, errcap, \"process_run failed while waiting: out of memory\");")
+    lines.append("    return -1;")
+    lines.append("  }")
+    lines.append("  res->status = (long)code;")
+    lines.append("  res->success = code == 0;")
+    lines.append("  return zpr_finish(res, errbuf, errcap);")
+    lines.append("}")
+    lines.append("#else")
+    lines.append("#include <errno.h>")
+    lines.append("#include <fcntl.h>")
+    lines.append("#include <poll.h>")
+    lines.append("#include <signal.h>")
+    lines.append("#include <sys/types.h>")
+    lines.append("#include <sys/wait.h>")
+    lines.append("#include <time.h>")
+    lines.append("#include <unistd.h>")
+    lines.append("static double zpr_now(void) {")
+    lines.append("  struct timespec ts;")
+    lines.append("  clock_gettime(CLOCK_MONOTONIC, &ts);")
+    lines.append("  return (double)ts.tv_sec + (double)ts.tv_nsec / 1000000000.0;")
+    lines.append("}")
+    lines.append("static int zpr_run(const char *command, char **argv, int argc, long timeout_ms, zpr_result *res, char *errbuf, size_t errcap) {")
+    lines.append("  (void)argc;")
+    lines.append("  int out_pipe[2]; int err_pipe[2]; int exec_pipe[2];")
+    lines.append("  if (pipe(out_pipe) != 0 || pipe(err_pipe) != 0 || pipe(exec_pipe) != 0) {")
+    lines.append("    snprintf(errbuf, errcap, \"process_run failed to start: %s\", strerror(errno));")
+    lines.append("    return -1;")
+    lines.append("  }")
+    lines.append("  fcntl(exec_pipe[1], F_SETFD, FD_CLOEXEC);")
+    lines.append("  pid_t pid = fork();")
+    lines.append("  if (pid < 0) {")
+    lines.append("    snprintf(errbuf, errcap, \"process_run failed to start: %s\", strerror(errno));")
+    lines.append("    return -1;")
+    lines.append("  }")
+    lines.append("  if (pid == 0) {")
+    lines.append("    setpgid(0, 0);")
+    lines.append("    int nul = open(\"/dev/null\", O_RDONLY);")
+    lines.append("    if (nul >= 0) { dup2(nul, 0); if (nul > 2) close(nul); }")
+    lines.append("    dup2(out_pipe[1], 1);")
+    lines.append("    dup2(err_pipe[1], 2);")
+    lines.append("    close(out_pipe[0]); close(out_pipe[1]);")
+    lines.append("    close(err_pipe[0]); close(err_pipe[1]);")
+    lines.append("    close(exec_pipe[0]);")
+    lines.append("    execvp(command, argv);")
+    lines.append("    int saved = errno;")
+    lines.append("    ssize_t ignored = write(exec_pipe[1], &saved, sizeof(saved));")
+    lines.append("    (void)ignored;")
+    lines.append("    _exit(127);")
+    lines.append("  }")
+    lines.append("  close(out_pipe[1]); close(err_pipe[1]); close(exec_pipe[1]);")
+    lines.append("  int exec_errno = 0; size_t exec_got = 0;")
+    lines.append("  while (exec_got < sizeof(exec_errno)) {")
+    lines.append("    ssize_t n = read(exec_pipe[0], (char *)&exec_errno + exec_got, sizeof(exec_errno) - exec_got);")
+    lines.append("    if (n == 0) break;")
+    lines.append("    if (n < 0) { if (errno == EINTR) continue; break; }")
+    lines.append("    exec_got += (size_t)n;")
+    lines.append("  }")
+    lines.append("  close(exec_pipe[0]);")
+    lines.append("  if (exec_got == sizeof(exec_errno)) {")
+    lines.append("    int status = 0;")
+    lines.append("    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}")
+    lines.append("    close(out_pipe[0]); close(err_pipe[0]);")
+    lines.append("    snprintf(errbuf, errcap, \"process_run failed to start: %s\", strerror(exec_errno));")
+    lines.append("    return -1;")
+    lines.append("  }")
+    lines.append("  fcntl(out_pipe[0], F_SETFL, O_NONBLOCK);")
+    lines.append("  fcntl(err_pipe[0], F_SETFL, O_NONBLOCK);")
+    lines.append("  double deadline = zpr_now() + (double)timeout_ms / 1000.0;")
+    lines.append("  int out_open = 1, err_open = 1, exited = 0, wait_status = 0, timed_out = 0, oom = 0;")
+    lines.append("  while (out_open || err_open || !exited) {")
+    lines.append("    if (!exited) {")
+    lines.append("      pid_t done = waitpid(pid, &wait_status, WNOHANG);")
+    lines.append("      if (done == pid) exited = 1;")
+    lines.append("      else if (done < 0 && errno != EINTR) exited = 1;")
+    lines.append("    }")
+    lines.append("    if (exited && !out_open && !err_open) break;")
+    lines.append("    double remain = deadline - zpr_now();")
+    lines.append("    if (remain <= 0) { timed_out = 1; break; }")
+    lines.append("    struct pollfd fds[2];")
+    lines.append("    fds[0].fd = out_open ? out_pipe[0] : -1; fds[0].events = POLLIN; fds[0].revents = 0;")
+    lines.append("    fds[1].fd = err_open ? err_pipe[0] : -1; fds[1].events = POLLIN; fds[1].revents = 0;")
+    lines.append("    int timeout_ms = remain < 0.05 ? (int)(remain * 1000) + 1 : 50;")
+    lines.append("    int ready = poll(fds, 2, timeout_ms);")
+    lines.append("    if (ready < 0 && errno != EINTR) break;")
+    lines.append("    for (int i = 0; i < 2; i++) {")
+    lines.append("      if (fds[i].fd < 0 || !(fds[i].revents & (POLLIN | POLLHUP | POLLERR))) continue;")
+    lines.append("      char chunk[8192];")
+    lines.append("      ssize_t n = read(fds[i].fd, chunk, sizeof(chunk));")
+    lines.append("      if (n > 0) {")
+    lines.append("        if (!zpr_buf_append(i == 0 ? &res->out : &res->err, chunk, (size_t)n)) oom = 1;")
+    lines.append("      } else if (n == 0 || (errno != EAGAIN && errno != EINTR)) {")
+    lines.append("        if (i == 0) out_open = 0; else err_open = 0;")
+    lines.append("      }")
+    lines.append("    }")
+    lines.append("  }")
+    lines.append("  if (timed_out) {")
+    lines.append("    kill(-pid, SIGKILL);")
+    lines.append("    kill(pid, SIGKILL);")
+    lines.append("    if (!exited) { while (waitpid(pid, &wait_status, 0) < 0 && errno == EINTR) {} }")
+    lines.append("    close(out_pipe[0]); close(err_pipe[0]);")
+    lines.append("    zpr_timeout_error(errbuf, errcap, timeout_ms);")
+    lines.append("    return -1;")
+    lines.append("  }")
+    lines.append("  close(out_pipe[0]); close(err_pipe[0]);")
+    lines.append("  if (oom) {")
+    lines.append("    snprintf(errbuf, errcap, \"process_run failed while waiting: out of memory\");")
+    lines.append("    return -1;")
+    lines.append("  }")
+    lines.append("  if (WIFEXITED(wait_status)) {")
+    lines.append("    res->status = WEXITSTATUS(wait_status);")
+    lines.append("    res->success = res->status == 0;")
+    lines.append("  } else {")
+    lines.append("    res->status = -1;")
+    lines.append("    res->success = 0;")
+    lines.append("  }")
+    lines.append("  return zpr_finish(res, errbuf, errcap);")
+    lines.append("}")
+    lines.append("#endif")
+    lines.append("static value *process_run_builtin(value *command_value, value *args_value, value *timeout_value) {")
+    lines.append("  if (zpr_untrusted()) zepa_fail(\"process execution is disabled in untrusted mode; grant the capability in a trusted host policy\");")
+    lines.append("  if (command_value->kind != VK_STR) zepa_fail(\"process_run expects a text command\");")
+    lines.append("  if (args_value->kind != VK_LIST || args_value->count > 1024) zepa_fail(\"process_run expects a list of text arguments\");")
+    lines.append("  long timeout_ms = 0;")
+    lines.append("  char timeout_err[512];")
+    lines.append("  if (timeout_value != NULL) {")
+    lines.append("    if (timeout_value->kind != VK_NUM) zepa_fail(\"process_run expects a positive integer timeout_ms up to 3600000\");")
+    lines.append("    const char *timeout_text = timeout_value->str ? timeout_value->str : \"\";")
+    lines.append("    char *timeout_end = NULL;")
+    lines.append("    long parsed_ms = strtol(timeout_text, &timeout_end, 10);")
+    lines.append("    if (timeout_end == timeout_text || *timeout_end != 0) zepa_fail(\"process_run expects a positive integer timeout_ms up to 3600000\");")
+    lines.append("    if (zpr_timeout_ms(1, parsed_ms, &timeout_ms, timeout_err, sizeof(timeout_err)) != 0) zepa_fail(timeout_err);")
+    lines.append("  } else if (zpr_timeout_ms(0, 0, &timeout_ms, timeout_err, sizeof(timeout_err)) != 0) zepa_fail(timeout_err);")
+    lines.append("  char **argv = (char **)malloc(sizeof(char *) * (size_t)(args_value->count + 2));")
+    lines.append("  if (argv == NULL) zepa_fail(\"process_run failed to start: out of memory\");")
+    lines.append("  argv[0] = command_value->str ? command_value->str : \"\";")
+    lines.append("  for (int i = 0; i < args_value->count; i++) {")
+    lines.append("    if (args_value->items[i]->kind != VK_STR) { free(argv); zepa_fail(\"process_run expects a list of text arguments\"); }")
+    lines.append("    argv[i + 1] = args_value->items[i]->str ? args_value->items[i]->str : \"\";")
+    lines.append("  }")
+    lines.append("  argv[args_value->count + 1] = NULL;")
+    lines.append("  zpr_result res; res.status = -1; res.success = 0; zpr_buf_init(&res.out); zpr_buf_init(&res.err);")
+    lines.append("  char errbuf[512];")
+    lines.append("  int rc = zpr_run(argv[0], argv, args_value->count, timeout_ms, &res, errbuf, sizeof(errbuf));")
+    lines.append("  free(argv);")
+    lines.append("  if (rc != 0) { zpr_buf_free(&res.out); zpr_buf_free(&res.err); zepa_fail(errbuf); }")
+    lines.append("  value *out = vmap();")
+    lines.append("  char status_text[32]; snprintf(status_text, sizeof(status_text), \"%ld\", res.status);")
+    lines.append("  map_set(out, \"status\", vnum(status_text));")
+    lines.append("  map_set(out, \"success\", vbool(res.success));")
+    lines.append("  map_set(out, \"stdout\", vstr(zpr_buf_text(&res.out)));")
+    lines.append("  map_set(out, \"stderr\", vstr(zpr_buf_text(&res.err)));")
+    lines.append("  zpr_buf_free(&res.out); zpr_buf_free(&res.err);")
+    lines.append("  return out;")
+    lines.append("}")
+
 
 def _emit_db_runtime(lines):
     """Append the db_* SQLite runtime (only for db-using programs)."""
@@ -601,6 +1122,15 @@ def _emit_db_runtime(lines):
 
 def emit_c(program, out_path):
     lines = []
+    # POSIX feature macros first: process_run runtime needs
+    # clock_gettime/kill/setpgid declarations under strict -std=c11
+    # (glibc hides them otherwise); no-op on Windows/MSVC.
+    lines.append("#ifndef _POSIX_C_SOURCE")
+    lines.append("#define _POSIX_C_SOURCE 200809L")
+    lines.append("#endif")
+    lines.append("#ifndef _DEFAULT_SOURCE")
+    lines.append("#define _DEFAULT_SOURCE 1")
+    lines.append("#endif")
     lines.append("#include <stdio.h>")
     lines.append("#include <stdlib.h>")
     lines.append("#include <string.h>")
@@ -614,7 +1144,7 @@ def emit_c(program, out_path):
     lines.append("static char *fmt(value *v);")
     lines.append("static void zepa_fail(const char *message);")
     lines.append("")
-    lines.append("enum { VK_STR = 0, VK_LIST = 1, VK_MAP = 2, VK_ERROR = 3, VK_SOME = 4, VK_NONE = 5, VK_TASK = 6, VK_NUM = 7, VK_BOOL = 8 };")
+    lines.append("enum { VK_STR = 0, VK_LIST = 1, VK_MAP = 2, VK_ERROR = 3, VK_SOME = 4, VK_NONE = 5, VK_TASK = 6, VK_NUM = 7, VK_BOOL = 8, VK_OBJECT = 9 };")
     lines.append("")
     lines.append("struct value {")
     lines.append("  int kind;")
@@ -696,6 +1226,16 @@ def emit_c(program, out_path):
     lines.append("")
     lines.append("static value *vmap(void) {")
     lines.append("  return vmake(VK_MAP);")
+    lines.append("}")
+    lines.append("")
+    # Class instances (M5): kind VK_OBJECT, str = class name, fields
+    # in the map items/vals storage. Handle semantics like lists/maps
+    # in this backend (the seed VM copies objects on field_store;
+    # aliasing divergence is pre-existing for collections here).
+    lines.append("static value *vobject(const char *class_name) {")
+    lines.append("  value *v = vmake(VK_OBJECT);")
+    lines.append("  v->str = strdup(class_name ? class_name : \"\");")
+    lines.append("  return v;")
     lines.append("}")
     lines.append("")
     lines.append("static value *verr(const char *msg) {")
@@ -942,6 +1482,48 @@ def emit_c(program, out_path):
     lines.append("  return out;")
     lines.append("}")
     lines.append("")
+    lines.append("static value *field_get_value(value *obj, const char *field) {")
+    lines.append("  if (obj == NULL || obj->kind != VK_OBJECT) zepa_fail(\"not_object\");")
+    lines.append("  int idx = map_find(obj, field);")
+    lines.append("  if (idx < 0) { char buf[256]; snprintf(buf, sizeof(buf), \"unknown_field:%s\", field); zepa_fail(buf); }")
+    lines.append("  return obj->vals[idx];")
+    lines.append("}")
+    lines.append("")
+    lines.append("static void field_set_value(value *obj, const char *field, value *val) {")
+    lines.append("  if (obj == NULL || obj->kind != VK_OBJECT) zepa_fail(\"not_object\");")
+    lines.append("  int idx = map_find(obj, field);")
+    lines.append("  if (idx >= 0) { obj->vals[idx] = val; return; }")
+    lines.append("  if (obj->count >= obj->cap) {")
+    lines.append("    obj->cap = obj->cap ? obj->cap * 2 : 8;")
+    lines.append("    obj->items = (value **)realloc(obj->items, sizeof(value *) * obj->cap);")
+    lines.append("    obj->vals = (value **)realloc(obj->vals, sizeof(value *) * obj->cap);")
+    lines.append("  }")
+    lines.append("  obj->items[obj->count] = vstr(field);")
+    lines.append("  obj->vals[obj->count] = val;")
+    lines.append("  obj->count++;")
+    lines.append("}")
+    lines.append("")
+    # Missing intermediate on a field_store_path becomes a Dynamic
+    # object, mirroring vm_object_set_path; an existing non-object
+    # intermediate fails not_object via field_get/set on the next hop.
+    lines.append("static value *field_child_or_dynamic(value *obj, const char *field) {")
+    lines.append("  if (obj == NULL || obj->kind != VK_OBJECT) zepa_fail(\"not_object\");")
+    lines.append("  int idx = map_find(obj, field);")
+    lines.append("  if (idx >= 0) return obj->vals[idx];")
+    lines.append("  value *child = vobject(\"Dynamic\");")
+    lines.append("  field_set_value(obj, field, child);")
+    lines.append("  return child;")
+    lines.append("}")
+    lines.append("")
+    # Insert a receiver/instance below argc already-pushed arguments
+    # so entry parameter binding (reversed pops) sees self first.
+    lines.append("static void push_below(state *st, value *v, int argc) {")
+    lines.append("  push(st, v);")
+    lines.append("  for (int i = st->stack_count - 1; i > st->stack_count - 1 - argc; --i) {")
+    lines.append("    value *tmp = st->stack[i]; st->stack[i] = st->stack[i - 1]; st->stack[i - 1] = tmp;")
+    lines.append("  }")
+    lines.append("}")
+    lines.append("")
     # assert truthiness mirrors seed VM vm_assert_truthy exactly
     # (none/false/"false"/0/empty text/empty list are falsy; empty
     # map stays truthy as in the VM -- declared divergence from the
@@ -957,6 +1539,10 @@ def emit_c(program, out_path):
     if any(instr.get("op") == "call" and instr.get("name") in _DB_BUILTINS for instr in program):
         lines.append("#include <time.h>")
         _emit_db_runtime(lines)
+    if any(instr.get("op") == "call" and instr.get("name") == "process_run" for instr in program):
+        _emit_process_runtime(lines)
+    if any(instr.get("op") == "call" and instr.get("name") == "list_dir" for instr in program):
+        _emit_list_dir_runtime(lines)
     lines.append("static value *list_concat_value(value *a, value *b) {")
     lines.append("  if (a->kind != VK_LIST || b->kind != VK_LIST) zepa_fail(\"list_concat_non_list\");")
     lines.append("  value *out = vlist();")
@@ -1080,6 +1666,7 @@ def emit_c(program, out_path):
     lines.append("    case VK_SOME: return vstr(\"some\");")
     lines.append("    case VK_NONE: return vstr(\"none\");")
     lines.append("    case VK_TASK: return vstr(\"task\");")
+    lines.append("    case VK_OBJECT: return vstr(v->str ? v->str : \"object\");")
     lines.append("    default: break;")
     lines.append("  }")
     lines.append("  if (v->kind == VK_NUM) return vstr(\"int\");")
@@ -1399,6 +1986,7 @@ def emit_c(program, out_path):
     lines.append("    case VK_SOME: return vstr(\"option\");")
     lines.append("    case VK_ERROR: return vstr(\"result\");")
     lines.append("    case VK_TASK: return vstr(\"future\");")
+    lines.append("    case VK_OBJECT: return vstr(v->str ? v->str : \"object\");")
     lines.append("    default: break;")
     lines.append("  }")
     lines.append("  if (v->kind == VK_BOOL) return vstr(\"bool\");")
@@ -1632,6 +2220,8 @@ def emit_c(program, out_path):
     lines.append("      }")
     lines.append("      return true;")
     lines.append("    }")
+    lines.append("    case VK_OBJECT: if (strcmp(a->str ? a->str : \"\", b->str ? b->str : \"\") != 0) return false;")
+    lines.append("    /* fallthrough: fields compare like a map */")
     lines.append("    case VK_MAP: {")
     lines.append("      if (a->count != b->count) return false;")
     lines.append("      for (int i = 0; i < a->count; ++i) {")
@@ -1672,13 +2262,13 @@ def emit_c(program, out_path):
     lines.append("  if (v->kind == VK_STR || v->kind == VK_ERROR) return json_escape(v->str ? v->str : \"\");")
     lines.append("  if (v->kind == VK_NUM || v->kind == VK_BOOL) return strdup(v->str ? v->str : \"0\");")
     lines.append("  if (v->kind == VK_SOME) return json_text(v->items[0]);")
-    lines.append("  if (v->kind == VK_LIST || v->kind == VK_MAP) {")
+    lines.append("  if (v->kind == VK_LIST || v->kind == VK_MAP || v->kind == VK_OBJECT) {")
     lines.append("    size_t cap = 64; size_t len = 0;")
     lines.append("    char *buf = (char *)malloc(cap);")
     lines.append("    buf[len++] = v->kind == VK_LIST ? '[' : '{';")
     lines.append("    for (int i = 0; i < v->count; ++i) {")
     lines.append("      char *part = NULL;")
-    lines.append("      if (v->kind == VK_MAP) {")
+    lines.append("      if (v->kind == VK_MAP || v->kind == VK_OBJECT) {")
     lines.append("        char *key = json_escape(v->items[i]->str ? v->items[i]->str : \"\");")
     lines.append("        char *val = json_text(v->vals[i]);")
     lines.append("        part = (char *)malloc(strlen(key) + strlen(val) + 2);")
@@ -1747,7 +2337,7 @@ def emit_c(program, out_path):
     lines.append("    free(parts);")
     lines.append("    return buf;")
     lines.append("  }")
-    lines.append("  if (v->kind == VK_MAP) {")
+    lines.append("  if (v->kind == VK_MAP || v->kind == VK_OBJECT) {")
     lines.append("    size_t n = 16;")
     lines.append("    char **parts = (char **)malloc(sizeof(char *) * (v->count > 0 ? v->count : 1));")
     lines.append("    for (int i = 0; i < v->count; ++i) {")
@@ -1865,17 +2455,65 @@ def emit_c(program, out_path):
     lines.append("  g_module_count = 0;")
     lines.append("}")
     lines.append("")
-    # Precompute function entry points.
+    # Precompute function entry points. Methods (function_def with
+    # an owner) and classes are indexed separately (M5): previously
+    # a method overwrote / was overwritten by a plain function of
+    # the same name in this dict.
     functions = {}
+    methods = {}
+    classes = {}
+    all_defs = []
     for idx, instr in enumerate(program):
         if instr.get("op") == "function_def":
-            functions[instr["name"]] = {
+            info = {
                 "entry": instr["entry"],
                 "params": instr.get("params", []),
+                "owner": instr.get("owner"),
+                "name": instr["name"],
+                "end": instr.get("end", instr["entry"]),
             }
+            all_defs.append(info)
+            if info["owner"]:
+                methods[(info["owner"], info["name"])] = info
+            else:
+                functions[instr["name"]] = info
+        elif instr.get("op") == "class_def":
+            parents = instr.get("parents") or (
+                [instr["base"]] if instr.get("base") else [])
+            classes[instr["name"]] = {
+                "parents": list(parents), "end": instr.get("end", idx + 1)}
     entry_bindings = {}
-    for info in functions.values():
+    for info in all_defs:
         entry_bindings[info["entry"]] = list(reversed(info["params"]))
+
+    def _mro(class_name):
+        """Class + ancestors, depth-first, cycle-safe (VM vm_class_mro
+        shape for the single-parent chains seed lowering emits)."""
+        out, seen = [], set()
+        stack = [class_name]
+        while stack:
+            name = stack.pop(0)
+            if name in seen:
+                continue
+            seen.add(name)
+            out.append(name)
+            for parent in classes.get(name, {}).get("parents", []):
+                if parent not in seen:
+                    stack.append(parent)
+        return out
+
+    def _resolve_method(class_name, method, after_owner=None):
+        mro = _mro(class_name)
+        start = 0
+        if after_owner is not None:
+            if after_owner not in mro:
+                return None
+            start = mro.index(after_owner) + 1
+        for owner in mro[start:]:
+            info = methods.get((owner, method))
+            if info is not None:
+                return info
+        return None
 
     name_index = {}
     current_index = [0]
@@ -1907,7 +2545,7 @@ def emit_c(program, out_path):
         return 0 <= instr_index < len(program) and bool(_in_function_flags[instr_index])
 
     param_names = set()
-    for info in functions.values():
+    for info in all_defs:
         param_names.update(info["params"])
 
     top_level_names = set()
@@ -1947,11 +2585,13 @@ def emit_c(program, out_path):
     for idx, instr in enumerate(program):
         if instr.get("op") in ("jump", "jump_if_false", "jump_if_true", "try_begin"):
             label_targets.add(instr.get("target", idx))
-    for fn_info in functions.values():
+    for fn_info in all_defs:
         label_targets.add(fn_info["entry"])
+    for class_info in classes.values():
+        label_targets.add(class_info["end"])
     label_targets.add(len(program))
     for idx, instr in enumerate(program):
-        if instr.get("op") == "function_def":
+        if instr.get("op") in ("function_def", "class_def"):
             label_targets.add(instr.get("end", 0))
         elif instr.get("op") in ("and", "or"):
             short_label = idx + len(program) + 1
@@ -1970,6 +2610,9 @@ def emit_c(program, out_path):
             site_ids[idx] = idx + 1
             if instr.get("name") in functions or instr.get("name") not in _BUILTIN_SPECS:
                 return_sites.append(idx + 1)
+        elif instr.get("op") in ("method_call", "super_call"):
+            site_ids[idx] = idx + 1
+            return_sites.append(idx + 1)
     # Return sites need their own labels to avoid conflicting with instruction indices
     for site in return_sites:
         label_targets.add(site)
@@ -1981,8 +2624,16 @@ def emit_c(program, out_path):
             return "  push(&st, vnone());"
         if isinstance(value, bool):
             return "  push(&st, vbool(%d));" % (1 if value else 0)
-        if isinstance(value, (int, float)):
-            return "  push(&st, vnum(from_int(%d)));" % int(value)
+        if isinstance(value, float):
+            # M5: was int(value) -- 1.5 silently became 1. Numbers are
+            # integers in the language surface, but a float const in
+            # canonical bytecode must round-trip (print/str/json),
+            # not truncate. Arithmetic still goes through to_int.
+            return "  push(&st, vnum(%s));" % json.dumps(repr(value))
+        if isinstance(value, int):
+            if -(2 ** 31) <= value < 2 ** 31:
+                return "  push(&st, vnum(from_int(%d)));" % value
+            return "  push(&st, vnum(%s));" % json.dumps(str(value))
         return "  push(&st, vstr(%s));" % json.dumps(str(value))
 
     lines.append("int main(int argc, char **argv) {")
@@ -2282,16 +2933,110 @@ def emit_c(program, out_path):
             lines.append("  c = pop(&st);")
             lines.append("  b = pop(&st);")
             lines.append("  export_value(b->str ? b->str : \"\", c);")
-        elif op == "function_def":
+        elif op in ("function_def", "class_def"):
             lines.append(f"  target = {instr.get('end', idx + 1)};")
             lines.append(f"  goto label_{instr.get('end', idx + 1)};")
+        elif op == "field_load":
+            lines.append(_load(instr["receiver"]))
+            lines.append("  a = pop(&st);")
+            lines.append(
+                f"  push(&st, field_get_value(a, {json.dumps(instr['field'])}));")
+        elif op == "field_load_value":
+            lines.append("  a = pop(&st);")
+            lines.append(
+                f"  push(&st, field_get_value(a, {json.dumps(instr['field'])}));")
+        elif op == "field_load_path":
+            path = instr["path"]
+            lines.append(_load(path[0]))
+            for field in path[1:]:
+                lines.append("  a = pop(&st);")
+                lines.append(
+                    f"  push(&st, field_get_value(a, {json.dumps(field)}));")
+        elif op == "field_store":
+            lines.append("  c = pop(&st);")
+            lines.append(_load(instr["receiver"]))
+            lines.append("  a = pop(&st);")
+            lines.append(
+                f"  field_set_value(a, {json.dumps(instr['field'])}, c);")
+        elif op == "field_store_path":
+            path = instr["path"]
+            lines.append("  c = pop(&st);")
+            lines.append(_load(path[0]))
+            lines.append("  a = pop(&st);")
+            for field in path[1:-1]:
+                lines.append(
+                    f"  a = field_child_or_dynamic(a, {json.dumps(field)});")
+            lines.append(
+                f"  field_set_value(a, {json.dumps(path[-1])}, c);")
+        elif op in ("method_call", "super_call"):
+            # Runtime dispatch on the receiver's class name; the
+            # branch table is resolved at emit time over every known
+            # class (MRO incl. inheritance; super starts after the
+            # enclosing method's owner, mirroring vm super_call).
+            method = instr["method"]
+            argc = int(instr.get("argc", 0))
+            site = site_ids[idx]
+            receiver = instr.get("receiver", "self")
+            after_owner = None
+            if op == "super_call":
+                for info in all_defs:
+                    if info["owner"] and info["entry"] <= idx:
+                        # enclosing def = greatest entry <= idx whose
+                        # range contains idx (defs do not nest here)
+                        if after_owner is None or info["entry"] >= after_owner[0]:
+                            after_owner = (info["entry"], info["owner"])
+                after_owner = after_owner[1] if after_owner else None
+            lines.append(_load(receiver))
+            lines.append("  a = pop(&st);")
+            lines.append(
+                '  if (a == NULL || a->kind != VK_OBJECT) '
+                f'zepa_fail("unknown_call:{method}");')
+            branches = []
+            for class_name in classes:
+                info = _resolve_method(class_name, method, after_owner)
+                if info is not None:
+                    branches.append((class_name, info))
+            for class_name, info in branches:
+                lines.append(
+                    f"  if (strcmp(a->str ? a->str : \"\", "
+                    f"{json.dumps(class_name)}) == 0) {{")
+                if argc + 1 != len(info["params"]):
+                    lines.append(
+                        f'    zepa_fail("arity_error:{method}");')
+                else:
+                    lines.append(
+                        f"    push_below(&st, a, {argc});")
+                    lines.append(
+                        f"    call_push(&st, {site}, {argc + 1});")
+                    lines.append(f"    goto label_{info['entry']};")
+                lines.append("  }")
+            lines.append(f'  zepa_fail("unknown_call:{method}");')
         elif op == "call":
             name = instr["name"]
             argc = int(instr.get("argc", 0))
             site = site_ids[idx]
             fn_info = functions.get(name)
             builtin = _BUILTIN_SPECS.get(name)
-            if fn_info is None and builtin is None:
+            if fn_info is None and builtin is None and name in classes:
+                # Constructor call (VM: class resolved after plain
+                # functions; __init__ arity is argc + 1 with self).
+                init = _resolve_method(name, "__init__")
+                if init is None:
+                    if argc == 0:
+                        lines.append(
+                            f"  push(&st, vobject({json.dumps(name)}));")
+                    else:
+                        lines.append(
+                            f'  zepa_fail("arity_error:{name}");')
+                elif argc + 1 != len(init["params"]):
+                    lines.append('  zepa_fail("arity_error:__init__");')
+                else:
+                    lines.append(
+                        f"  push_below(&st, vobject({json.dumps(name)}), {argc});")
+                    lines.append(f"  call_push(&st, {site}, {argc + 1});")
+                    lines.append(f"  target = {init['entry']};")
+                    lines.append(f"  goto label_{init['entry']};")
+            elif fn_info is None and builtin is None:
                 lines.append(f"  fprintf(stderr, \"unknown function: {name}\\n\");")
                 lines.append("  exit(1);")
             elif builtin is not None:
@@ -2301,6 +3046,12 @@ def emit_c(program, out_path):
                 elif name == "assert" and argc != 2:
                     lines.append(
                         f'  zepa_fail("assert expects one or two arguments, got {argc}");')
+                elif name == "process_run" and argc == 3:
+                    lines.append("  {")
+                    lines.append("    value *bi_args[3];")
+                    lines.append("    for (ia = 2; ia >= 0; --ia) bi_args[ia] = pop(&st);")
+                    lines.append("    push(&st, process_run_builtin(bi_args[0], bi_args[1], bi_args[2]));")
+                    lines.append("  }")
                 elif name == "range" and argc == 1:
                     lines.append("  {")
                     lines.append("    value *bi_args[1];")

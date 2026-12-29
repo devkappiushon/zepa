@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zepa.dev/schemas/zepa-check.schema.json",
+  "title": "zepa check --json envelope (schema_version 1, frozen)",
+  "type": "object",
+  "required": ["ok", "schema", "schema_version", "diagnostics"],
+  "properties": {
+    "ok": {"type": "boolean"},
+    "schema": {"const": "zepa.check"},
+    "schema_version": {"const": 1},
+    "diagnostics": {"type": "array", "items": {"$ref": "zepa-diagnostic.schema.json"}},
+    "project": {"type": "string"},
+    "source": {"type": "string"},
+    "code": {"type": "string"},
+    "kind": {"type": "string"},
+    "severity": {"enum": ["error", "warning"]},
+    "file": {"type": "string"},
+    "line": {"type": "integer", "minimum": 0},
+    "column": {"type": "integer", "minimum": 0},
+    "message": {"type": "string"},
+    "notes": {"type": "array", "items": {"type": "string"}},
+    "help": {"type": ["string", "null"]},
+    "error": {"type": "string"}
+  },
+  "additionalProperties": true
+}

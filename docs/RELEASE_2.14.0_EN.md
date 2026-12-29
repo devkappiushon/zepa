@@ -50,7 +50,7 @@
 - **Self-hosting steps (seed parity, not self-hosted).** Seed CLI
   M1–M4 parity work [state exact forms proven on tagged tree;
   M5 was BLOCKED at mega-10 — do not claim it], seed VM/C
-  try + builtin + `db_*` parity gates, opcode manifest 69.
+  try + builtin + `db_*` parity gates, opcode manifest 77.
 - **Quality/security hardening.** `#![forbid(unsafe_code)]` in the
   native runtime and binary; RustSec audit now covers all three
   lockfiles (native, host, WASM/Studio); benchmark provenance

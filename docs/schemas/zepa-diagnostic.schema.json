@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zepa.dev/schemas/zepa-diagnostic.schema.json",
+  "title": "Zepa machine diagnostic (schema_version 1, frozen)",
+  "description": "One diagnostic object inside a zepa.* --json envelope. Frozen for v1: required fields and code/kind/severity vocabularies only grow additively; fields are never renamed or removed within schema_version 1. notes/help/error are emitted by zepa.check today and optional for other commands until they adopt the full field set.",
+  "type": "object",
+  "required": ["code", "kind", "severity", "file", "line", "column", "message"],
+  "properties": {
+    "code": {"type": "string", "pattern": "^ZEPA-[A-Z]+-[0-9]{3}$"},
+    "kind": {"type": "string", "minLength": 1},
+    "severity": {"enum": ["error", "warning"]},
+    "file": {"type": "string"},
+    "line": {"type": "integer", "minimum": 0},
+    "column": {"type": "integer", "minimum": 0},
+    "message": {"type": "string", "minLength": 1},
+    "notes": {"type": "array", "items": {"type": "string"}},
+    "help": {"type": ["string", "null"]},
+    "error": {"type": "string"}
+  },
+  "additionalProperties": true
+}

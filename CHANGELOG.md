@@ -6,7 +6,12 @@ Zepa ၏ version အလိုက် ပြောင်းလဲမှုမျ�
 
 ## [Unreleased]
 
+### Self-hosting M5 list_dir slice (local)
+- `list_dir(path)` sorted directory entry names ကို Rust host (capability-gated, workspace-confined, cap 4096), seed VM (failure တွင် error value `list_dir_failed`), C backend နှစ်ခုလုံး (builtin manifest parity 63, exec slice 62 အပေါ်တွင်; owned cap 64) တွင် ထည့်ပြီး seed `test <dir>` က `*_test.zp` များကို discover လုပ်နိုင်ပြီ။ Gate `scripts/bootstrap/verify_b4_c_backend_list_dir.sh`။ M5 self-build BLOCKED ဆက် (owned C runtime capacity, stage2/stage3 evidence)၊ `self_hosted=false`။
+
 ### Self-hosting M5 slice (mega-12, local)
+- Configurable `process_run` deadline (M5 deadline slice, local): optional `timeout_ms` argument က ဦးစားပေး၊ မရှိပါက `ZEPA_PROCESS_TIMEOUT_MS` env (legacy `ZAP_PROCESS_TIMEOUT_MS`)၊ မရှိပါက မပြောင်းလဲသော 10000 ms default; valid range 1..3600000 ms ကို Rust host၊ seed VM နှင့် C emitter နှစ်ခုလုံးတွင် အသုံးပြုသည် (manifest parity 63 ဆက်၊ builtin အသစ် မရှိ)။ Seed-build `cc` က 120000 ms တောင်းသည်။ Gate `scripts/bootstrap/verify_b4_c_backend_process_run.sh` က default 10s timeout၊ env-lowered deadline၊ argument override နှင့် raised deadline အောက်တွင် 11s process ပြီးဆုံးမှုကို pin လုပ်သည်။ `self_hosted=false`။
+- `process_run(command, [args])` (M5 exec slice, local): seed VM dispatch (host contract ကို delegate) + C emitter နှစ်ခုလုံး (manifest parity 62)၊ shell မသုံးဘဲ direct exec၊ `ZEPA_UNTRUSTED` capability gate၊ stdin null၊ stdout/stderr capture၊ 10s deadline + group/tree kill၊ stream တစ်ခုစီ 1 MiB cap၊ UTF-8 rejection၊ `{status, success, stdout, stderr}` map; gate `scripts/bootstrap/verify_b4_c_backend_process_run.sh`။ Owned backend တွင် captured output 255 bytes အထိသာ (256-byte string slot, declared)။ M5 self-build BLOCKED ဆက် (seed-chain C emission/build command, list_dir)၊ `self_hosted=false`။
 - Guest `assert(cond[, message])` ကို C backend နှစ်ခုလုံး (Python reference နှင့် Zepa-owned `bootstrap/b4/c_backend.zp`, builtin manifest parity 61) တွင် emit လုပ်နိုင်ပြီ၊ seed-VM truthiness နှင့် failure message အတိုင်း၊ gate `scripts/bootstrap/verify_b4_c_backend_assert.sh`။ M5 self-build BLOCKED ဆက် (seed-chain C emission, exec, list_dir)၊ `self_hosted=false`။
 
 ### Documentation

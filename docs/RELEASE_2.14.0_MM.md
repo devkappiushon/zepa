@@ -37,7 +37,7 @@
 - **Self-hosting အဆင့်များ (seed parity၊ self-hosted မဟုတ်သေး)။**
   Seed CLI M1–M4 [tagged tree တွင် သက်သေပြပြီး form အတိအကျ;
   M5 က mega-10 တွင် BLOCKED — ရပြီဟု မဆိုရ]၊ seed VM/C parity gate
-  များ၊ opcode manifest 69။
+  များ၊ opcode manifest 77။
 - **Quality/security။** Native runtime တွင်
   `#![forbid(unsafe_code)]`; RustSec audit lockfile သုံးခုလုံး
   (native/host/WASM); benchmark provenance `git_dirty`; fuzz seed

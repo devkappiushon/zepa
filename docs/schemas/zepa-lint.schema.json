@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zepa.dev/schemas/zepa-lint.schema.json",
+  "title": "zepa lint --json envelope (schema_version 1, frozen)",
+  "type": "object",
+  "required": ["ok", "schema", "schema_version", "diagnostics"],
+  "properties": {
+    "ok": {"type": "boolean"},
+    "schema": {"const": "zepa.lint"},
+    "schema_version": {"const": 1},
+    "path": {"type": "string"},
+    "diagnostics": {"type": "array", "items": {"$ref": "zepa-diagnostic.schema.json"}}
+  },
+  "additionalProperties": true
+}

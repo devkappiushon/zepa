@@ -4,7 +4,12 @@
 
 ## [Unreleased]
 
+### Self-hosting M5 list_dir slice (local)
+- `list_dir(path)` returns sorted directory entry names in the Rust host (capability-gated, workspace-confined, cap 4096), the seed VM (error value `list_dir_failed` on failure), and both C backends (builtin manifest parity 63, on top of the exec slice's 62; owned cap 64); seed `test <dir>` now discovers `*_test.zp` files. Gate `scripts/bootstrap/verify_b4_c_backend_list_dir.sh`. M5 self-build remains BLOCKED (owned C runtime capacity, stage2/stage3 evidence); `self_hosted=false`.
+
 ### Self-hosting M5 slice (mega-12, local)
+- Configurable `process_run` deadline (M5 deadline slice, local): optional `timeout_ms` argument wins, else `ZEPA_PROCESS_TIMEOUT_MS` env (legacy `ZAP_PROCESS_TIMEOUT_MS`), else the unchanged 10000 ms default; valid range 1..3600000 ms across the Rust host, seed VM, and both C emitters (manifest parity 63, no new builtin). Seed-build `cc` requests 120000 ms. Gate `scripts/bootstrap/verify_b4_c_backend_process_run.sh` pins default 10s timeout, env-lowered deadline, argument override, and an 11s process completing under a raised deadline. `self_hosted=false`.
+- `process_run(command, [args])` (M5 exec slice, local): seed VM dispatch (delegates to the host contract) + both C emitters (manifest parity 62), direct exec with no shell, `ZEPA_UNTRUSTED` capability gate, stdin null, captured stdout/stderr, 10s deadline with group/tree kill, 1 MiB per-stream cap, UTF-8 rejection, `{status, success, stdout, stderr}` map; gate `scripts/bootstrap/verify_b4_c_backend_process_run.sh`. Owned-backend captured output truncates to 255 bytes (256-byte string slots, declared). M5 self-build remains BLOCKED (seed-chain C emission/build command, list_dir); `self_hosted=false`.
 - Guest `assert(cond[, message])` now emits in both C backends (Python reference and Zepa-owned `bootstrap/b4/c_backend.zp`, builtin manifest parity 61), matching seed-VM truthiness and failure messages; gate `scripts/bootstrap/verify_b4_c_backend_assert.sh`. M5 self-build remains BLOCKED (seed-chain C emission, exec, list_dir); `self_hosted=false`.
 
 ### Self-hosting (Step 5)

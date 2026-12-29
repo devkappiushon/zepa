@@ -1666,10 +1666,15 @@
 #   (`lines[idx + 1]`), ValueError on a `for` header with no " in " and on
 #   a `fn` header with no "("; this slice assumes those are present and
 #   never raises. Malformed input is out of the slice and has no fixtures.
-# - A bare `return` with no trailing space falls through to an expression
-#   statement, exactly like the Python reference (`startswith("return ")`
-#   requires the space). A hand-built {"kind": "return", "expr": none}
-#   statement still lowers to return_none, mirroring `_lower`.
+# - M5 lowering-gap fix: a bare `return` (no trailing space) is a
+#   return statement with expr none -> return_none, and a plain fn
+#   whose body does not end in a return statement gets a return_none
+#   fall-off epilogue. Both mirror compile.py exactly (the Python
+#   reference changed in the same batch); previously bare `return`
+#   fell through to an expression statement loading the variable
+#   `return`, and a void plain fn fell through into the next
+#   definition/main/its own call site. Return-terminated bodies are
+#   byte-identical to before.
 # - Jump targets are computed from measured body lengths before assembly
 #   instead of the reference's patch-in-place (the reference writes a
 #   placeholder target and overwrites it after lowering the body). The
@@ -1760,8 +1765,7 @@
 #   __init__(self) when the class declares fields but no init),
 #   mirroring the Rust field-initialisation order (defaults
 #   before the init body; the expressions evaluate in __init__
-#   scope). Every method body gets an epilogue the plain `fn`
-#   path deliberately does not have: __init__ ends with
+#   scope). Every method body gets an epilogue: __init__ ends with
 #   load self + return_value, other methods with return_none.
 #   The __init__ epilogue is load-bearing: the VM constructor
 #   dispatch (call to the class name, re-dispatched as
@@ -2216,19 +2220,17 @@ export fn seed_lowering_concat(left, right):
     return result
 
 export fn seed_split_lines(text):
-    let raw_lines = []
-    let start = 0
-    let n = len(text)
-    let i = 0
-    while true:
-        if i >= n:
-            break
-        if char_at(text, i) == "\n":
-            raw_lines = append(raw_lines, substring(text, start, i))
-            start = i + 1
-        i = i + 1
-    if start < n:
-        raw_lines = append(raw_lines, substring(text, start, n))
+    # Stage2 perf: split() is one linear scan in every runtime.
+    # The previous per-character loop called char_at(text, i) for
+    # every i, and char_at is O(i) in the Rust evaluator and both
+    # C backends (utf8 offset scan from the start), so splitting
+    # the ~487KB resolved seed source was quadratic (~10^11 scan
+    # steps) and stage2 emit timed out at 600s before emitting.
+    # split keeps a trailing empty piece after a final newline;
+    # the blank/comment filter below drops it, as it dropped the
+    # old loop's absent trailing piece. CRLF pieces keep their
+    # \r, exactly as the char loop produced them.
+    let raw_lines = split(text, "\n")
     let lines = []
     for raw in raw_lines:
         let indent = 0
@@ -2748,6 +2750,8 @@ export fn seed_parse_stmt(lines, idx, indent):
     if starts_with(text, "say "):
         let say_expr = seed_parse_expr(seed_lowering_strip(substring(text, 4, len(text))))
         return {"idx": idx + 1, "stmt": {"expr": say_expr, "kind": "say"}}
+    if text == "return":
+        return {"idx": idx + 1, "stmt": {"expr": none, "kind": "return"}}
     if starts_with(text, "return "):
         let return_expr = seed_parse_expr(seed_lowering_strip(substring(text, 7, len(text))))
         return {"idx": idx + 1, "stmt": {"expr": return_expr, "kind": "return"}}
@@ -2847,6 +2851,14 @@ export fn seed_compile_program(source):
         else:
             let fdef_index = len(program)
             let fn_body = seed_lower_stmts(fn["body"], fdef_index + 1)
+            # Fall-off epilogue (M5 lowering-gap fix, mirrors
+            # compile.py compile_program): plain fns previously fell
+            # through into the next definition/main/call site.
+            # Append return_none unless the last statement is a
+            # return, matching closures/methods without shifting
+            # goldens for return-terminated bodies.
+            if len(fn["body"]) == 0 or fn["body"][len(fn["body"]) - 1]["kind"] != "return":
+                fn_body = append(fn_body, {"op": "return_none"})
             program = append(program, {"end": fdef_index + 1 + len(fn_body), "entry": fdef_index + 1, "name": fn["name"], "op": "function_def", "params": fn["params"]})
             program = seed_lowering_concat(program, fn_body)
     for main_stmt in main:
@@ -2875,21 +2887,22 @@ export fn seed_diag(line, column, message):
     return {"code": "ZEPA-SYNTAX-001", "column": column, "line": line, "message": message}
 
 export fn seed_diag_raw_lines(source):
+    # Same stage2 perf fix as seed_split_lines: linear split()
+    # instead of the quadratic char_at-per-character scan over the
+    # whole source. Piece count is trimmed to the old loop's exact
+    # result: no trailing piece after a final newline, and no
+    # piece at all for empty source. Line numbers are unchanged.
+    let pieces = split(source, "\n")
+    let count = len(pieces)
+    if source == "" or ends_with(source, "\n"):
+        count = count - 1
     let lines = []
-    let start = 0
-    let n = len(source)
-    let i = 0
     let number = 1
     while true:
-        if i >= n:
+        if number > count:
             break
-        if char_at(source, i) == "\n":
-            lines = append(lines, {"number": number, "text": substring(source, start, i)})
-            number = number + 1
-            start = i + 1
-        i = i + 1
-    if start < n:
-        lines = append(lines, {"number": number, "text": substring(source, start, n)})
+        lines = append(lines, {"number": number, "text": pieces[number - 1]})
+        number = number + 1
     return lines
 
 export fn seed_diag_indent(raw):

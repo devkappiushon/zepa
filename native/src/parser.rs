@@ -54,49 +54,95 @@ pub(crate) fn parse_signature(raw: &str) -> Result<(Vec<Param>, Option<String>),
     Ok((params, return_annotation))
 }
 
-pub(crate) fn parse_type_parameters(raw: &str) -> Result<Vec<String>, String> {
+/// Generic type parameters with optional defaults (`<T, U = list<T>>`).
+/// Returns parallel `(parameters, defaults)`; `defaults[i]` is `None`
+/// when parameter `i` has no default. Rules (docs/
+/// GENERIC_DEFAULTS_AND_EXPLICIT_ARGS_EN.md): defaults are trailing
+/// only, a default must be a writable annotation, and it may reference
+/// earlier parameters only — never itself or a later parameter.
+pub(crate) fn parse_type_parameters_with_defaults(
+    raw: &str,
+) -> Result<(Vec<String>, Vec<Option<String>>), String> {
     let value = raw.trim();
     if value.is_empty() {
         return Err("generic type-parameter list cannot be empty".to_string());
     }
-    let mut parameters = Vec::new();
+    let mut parameters: Vec<String> = Vec::new();
+    let mut defaults: Vec<Option<String>> = Vec::new();
     let mut names = HashSet::new();
-    for item in value.split(',') {
-        let parameter = item.trim();
+    let mut seen_default = false;
+    // Depth-aware split: a default such as `map<text, number>` carries
+    // its own comma and must stay one item.
+    for item in split_signature_params(value) {
+        let item = item.trim();
+        let (parameter, default) = match item.split_once('=') {
+            Some((left, right)) => (left.trim(), Some(right.trim())),
+            None => (item, None),
+        };
         let valid = parameter.chars().enumerate().all(|(index, character)| {
             character == '_'
                 || character.is_ascii_alphanumeric()
                     && (index > 0 || character.is_ascii_uppercase())
         });
         if !valid || parameter.is_empty() {
-            return Err(format!("invalid generic type parameter '{parameter}'"));
+            return Err(format!("invalid generic type parameter '{item}'"));
         }
         if !names.insert(parameter.to_string()) {
             return Err(format!("duplicate generic type parameter: {parameter}"));
         }
+        match default {
+            Some(default) => {
+                seen_default = true;
+                if default.is_empty()
+                    || !is_allowed_annotation_with_type_params(default, &parameters)
+                {
+                    return Err(format!(
+                        "invalid generic type parameter default '{default}' for '{parameter}'"
+                    ));
+                }
+                defaults.push(Some(
+                    default.chars().filter(|ch| !ch.is_whitespace()).collect(),
+                ));
+            }
+            None => {
+                if seen_default {
+                    return Err(format!(
+                        "generic type parameter '{parameter}' without a default follows a parameter with a default"
+                    ));
+                }
+                defaults.push(None);
+            }
+        }
         parameters.push(parameter.to_string());
     }
-    Ok(parameters)
+    Ok((parameters, defaults))
 }
 
 pub(crate) fn parse_function_name_and_type_parameters(
     raw: &str,
 ) -> Result<(String, Vec<String>), String> {
+    let (name, parameters, _) = parse_function_name_type_parameters_and_defaults(raw)?;
+    Ok((name, parameters))
+}
+
+/// Like `parse_function_name_and_type_parameters`, also returning the
+/// parallel generic defaults. Nested `<>` is allowed only inside a
+/// default annotation (`<U = list<T>>`); a bare nested parameter list
+/// stays rejected by the parameter validation itself.
+pub(crate) fn parse_function_name_type_parameters_and_defaults(
+    raw: &str,
+) -> Result<(String, Vec<String>, Vec<Option<String>>), String> {
     let value = raw.trim();
     let Some(open) = value.find('<') else {
-        return Ok((value.to_string(), Vec::new()));
+        return Ok((value.to_string(), Vec::new(), Vec::new()));
     };
     if !value.ends_with('>') || value[..open].trim().is_empty() {
         return Err(format!("malformed generic function declaration '{value}'"));
     }
     let name = value[..open].trim();
     let inner = &value[open + 1..value.len() - 1];
-    if inner.contains('<') || inner.contains('>') {
-        return Err(format!(
-            "nested generic function parameters are unsupported: '{value}'"
-        ));
-    }
-    Ok((name.to_string(), parse_type_parameters(inner)?))
+    let (parameters, defaults) = parse_type_parameters_with_defaults(inner)?;
+    Ok((name.to_string(), parameters, defaults))
 }
 
 pub(crate) fn static_literal_type(raw: &str) -> Option<&'static str> {
@@ -418,8 +464,10 @@ pub(crate) fn annotation_matches(expected: &str, actual: &str) -> bool {
 mod tests {
     use super::{
         annotation_matches, is_allowed_annotation, is_allowed_annotation_with_type_params,
-        parse_function_name_and_type_parameters, parse_signature, split_signature_params,
-        split_static_args, static_literal_type,
+        parse_function_name_and_type_parameters, parse_function_name_type_parameters_and_defaults,
+        parse_signature, parse_type_parameters_with_defaults, split_signature_params,
+        split_static_args,
+        static_literal_type,
     };
 
     #[test]
@@ -557,13 +605,40 @@ mod tests {
             parse_function_name_and_type_parameters("pair<T, U>").expect("valid generic head"),
             ("pair".to_string(), vec!["T".to_string(), "U".to_string()])
         );
+        assert_eq!(
+            parse_function_name_type_parameters_and_defaults(
+                "pair<T, U = list<T>, V = map<text, number>>"
+            )
+            .expect("defaults referencing earlier parameters"),
+            (
+                "pair".to_string(),
+                vec!["T".to_string(), "U".to_string(), "V".to_string()],
+                vec![
+                    None,
+                    Some("list<T>".to_string()),
+                    Some("map<text,number>".to_string()),
+                ],
+            )
+        );
+        assert_eq!(
+            parse_type_parameters_with_defaults("T, U = text").expect("names and defaults"),
+            (
+                vec!["T".to_string(), "U".to_string()],
+                vec![None, Some("text".to_string())],
+            )
+        );
         for invalid in [
             "identity<>",
             "identity<T, T>",
             "identity<t>",
             "identity<T",
-            "identity<T = number>",
             "identity<T: number>",
+            // Non-trailing default, self/later reference, and an
+            // unwritable default annotation all fail closed.
+            "pair<T = number, U>",
+            "pair<T = U, U>",
+            "identity<T = banana>",
+            "identity<T = >",
         ] {
             assert!(
                 parse_function_name_and_type_parameters(invalid).is_err(),

@@ -1565,6 +1565,20 @@ export fn vm_step(state, instruction):
             catch host_error:
                 return vm_fail(arguments["state"], host_error)
             return vm_push(arguments["state"], read_value)
+        if name == "list_dir":
+            if instruction["argc"] != 1:
+                return vm_fail(arguments["state"], "arity_error:list_dir")
+            # Host list_dir is capability-gated + workspace-confined
+            # in Rust and sorted/capped there; any host failure
+            # (missing, regular file, escape, over-cap) becomes the
+            # error value list_dir_failed, mirroring read_file and
+            # both C backends, so guest code checks is_error.
+            let list_value = none
+            try:
+                list_value = list_dir(vm_to_text(arguments["values"][0]))
+            catch host_error:
+                return vm_push(arguments["state"], vm_error_value("list_dir_failed"))
+            return vm_push(arguments["state"], list_value)
         if name == "write_file":
             if instruction["argc"] != 2:
                 return vm_fail(arguments["state"], "arity_error:write_file")
@@ -1748,6 +1762,29 @@ export fn vm_step(state, instruction):
             catch host_error:
                 return vm_fail(arguments["state"], host_error)
             return vm_push(arguments["state"], vm_from_json_value(db_result))
+        if name == "process_run":
+            # M5 exec slice: direct exec, no shell. Delegates to the
+            # host process_run (Rust evaluator), which owns the
+            # capability gate (ZEPA_UNTRUSTED), the deadline
+            # (optional timeout_ms arg wins, else
+            # ZEPA_PROCESS_TIMEOUT_MS env, else 10000 ms default,
+            # cap 3600000 ms -- seed build requests 120000 for cc),
+            # 1 MiB per-stream cap and UTF-8 checks; both C emitters
+            # implement the same contract so a seed-built binary can
+            # invoke cc. Arity is checked here first (arity_error:
+            # process_run), like db_*; type/capability/start failures
+            # surface with the host messages and stay catchable.
+            if instruction["argc"] != 2 and instruction["argc"] != 3:
+                return vm_fail(arguments["state"], "arity_error:process_run")
+            let process_result = none
+            try:
+                if instruction["argc"] == 3:
+                    process_result = process_run(vm_to_host_value(arguments["values"][0]), vm_to_host_value(arguments["values"][1]), vm_to_host_value(arguments["values"][2]))
+                else:
+                    process_result = process_run(vm_to_host_value(arguments["values"][0]), vm_to_host_value(arguments["values"][1]))
+            catch host_error:
+                return vm_fail(arguments["state"], host_error)
+            return vm_push(arguments["state"], vm_from_json_value(process_result))
         if name == "exit":
             if instruction["argc"] != 1:
                 return vm_fail(arguments["state"], "arity_error:exit")

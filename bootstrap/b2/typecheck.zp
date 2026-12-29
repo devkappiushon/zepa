@@ -2483,6 +2483,8 @@ export fn b2c_builtin_call_type(name, argument_types):
         return "text"
     if name == "read_file" and len(argument_types) == 1:
         return "text"
+    if name == "list_dir" and len(argument_types) == 1:
+        return "list<text>"
     if name == "write_file" and len(argument_types) == 2:
         return "bool"
     if name == "exists" and len(argument_types) == 1:

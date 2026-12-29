@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use crate::lexer::SourceSpan;
 use crate::parser::{
-    is_allowed_annotation_with_type_params, parse_function_name_and_type_parameters,
+    is_allowed_annotation_with_type_params, parse_function_name_type_parameters_and_defaults,
     split_signature_params, split_type_args,
 };
 
@@ -160,6 +160,10 @@ pub(crate) enum Stmt {
     Function {
         name: String,
         type_params: Vec<String>,
+        /// Parallel to `type_params`; `None` = no default. Empty when
+        /// the declaration has no type parameters. AST JSON emits
+        /// `type_defaults` only when at least one default is present.
+        type_defaults: Vec<Option<String>>,
         params: Vec<(String, Option<String>, Option<String>)>,
         return_type: Option<String>,
         body: Program,
@@ -1102,6 +1106,7 @@ fn parse_function_header(
         (
             String,
             Vec<String>,
+            Vec<Option<String>>,
             Vec<(String, Option<String>, Option<String>)>,
             Option<String>,
             String,
@@ -1144,10 +1149,11 @@ fn parse_function_header(
         return Some(Err("function parameter list is malformed".to_string()));
     }
     let raw_name = signature[..open].trim();
-    let (name, type_params) = match parse_function_name_and_type_parameters(raw_name) {
-        Ok(value) => value,
-        Err(error) => return Some(Err(error)),
-    };
+    let (name, type_params, type_defaults) =
+        match parse_function_name_type_parameters_and_defaults(raw_name) {
+            Ok(value) => value,
+            Err(error) => return Some(Err(error)),
+        };
     if name.is_empty() {
         return Some(Err("function name is missing".to_string()));
     }
@@ -1237,6 +1243,7 @@ fn parse_function_header(
     Some(Ok((
         name.to_string(),
         type_params,
+        type_defaults,
         params,
         return_type,
         visibility.to_string(),
@@ -1545,11 +1552,21 @@ fn parse_block(
             }
             let body_indent = lines[*cursor].indent;
             let body = parse_block(lines, cursor, body_indent, depth + 1)?;
-            let (name, type_params, params, return_type, visibility, is_async, exported) = function;
+            let (
+                name,
+                type_params,
+                type_defaults,
+                params,
+                return_type,
+                visibility,
+                is_async,
+                exported,
+            ) = function;
             program.statements.push(Spanned::new(
                 Stmt::Function {
                     name,
                     type_params,
+                    type_defaults,
                     params,
                     return_type,
                     body,

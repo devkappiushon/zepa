@@ -1,0 +1,9 @@
+fn pair<T, U = text>(left: T, right: U) -> U:
+    return right
+
+fn wrap<T, U = text>(value: T, fallback: U = "x") -> U:
+    return fallback
+
+let a: text = pair<number>(1, "x")
+let b: bool = pair(1, true)
+let c: text = wrap(1)

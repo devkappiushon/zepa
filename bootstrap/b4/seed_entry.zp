@@ -20,12 +20,14 @@
 
 import "bootstrap/b4/runner_entry.zp"
 import "bootstrap/b3/vm.zp"
+import "bootstrap/b4/seed_lowering.zp"
+import "bootstrap/b4/c_backend.zp"
 
 export fn seed_version():
     return "zepa 2.13.0 (seed)"
 
 export fn seed_usage():
-    return "usage: zepa run <file> [args...] | zepa check <file.zp> | zepa fmt [--check] <file.zp> | zepa lint <file.zp> | zepa test <file_test.zp>... | zepa doctor | zepa --help | zepa --version"
+    return "usage: zepa run <file> [args...] | zepa build <file.zp> [--emit-c <out.c>] [-o <exe>] [--cc <compiler>] [--emit-only] | zepa check <file.zp> | zepa fmt [--check] <file.zp> | zepa lint <file.zp> | zepa test <file_test.zp|dir>... | zepa doctor | zepa --help | zepa --version"
 
 export fn seed_result(lines, exit_code):
     return {"exit_code": exit_code, "lines": lines}
@@ -39,9 +41,10 @@ export fn seed_tail(args, index, result):
 # doctor over the seed frontend slice. Every surface is labelled
 # seed scope (text suffix or "scope":"seed_frontend" in JSON): this
 # is not Rust project/type/registry parity and self_hosted stays
-# false. test takes explicit *_test.zp files because the seed has no
-# list_dir primitive for directory discovery (declared residual);
-# guest assert() is the seed VM builtin added with this batch.
+# false. test takes explicit *_test.zp files or directories, whose
+# *_test.zp entries are discovered with the list_dir primitive
+# (M5 slice; sorted names, non-recursive); guest assert() is the
+# seed VM builtin.
 # Output is stdout-only (no stderr builtin in the seed slice).
 
 export fn seed_json_escape(text):
@@ -195,6 +198,50 @@ export fn seed_lint_command(args):
         lines = append(lines, path + ": " + issue["message"])
     return seed_result(lines, 1)
 
+export fn seed_test_expand(paths):
+    # Directory discovery via list_dir (sorted, non-recursive).
+    # A path that is not a readable directory stays as-is, so an
+    # explicit file (or a missing path) keeps the old behaviour and
+    # fails in the runner with its own diagnostic. Rust host
+    # list_dir throws on failure; the C seed returns the error
+    # value list_dir_failed instead, hence the type check (the
+    # Rust host has no is_error builtin; type(error) is not
+    # "list" in either C backend).
+    let expanded = []
+    let error = none
+    for path in paths:
+        if ends_with(path, "_test.zp"):
+            expanded = append(expanded, path)
+        else:
+            let names = none
+            try:
+                names = list_dir(path)
+            catch host_error:
+                names = none
+            if type(names) != "list":
+                if exists(path) and not ends_with(path, ".zp"):
+                    # A real directory list_dir could not read
+                    # (over-cap, permissions, or a host without the
+                    # primitive): fail as usage instead of handing
+                    # the directory to the runner, whose read_text
+                    # would throw at host level.
+                    if error == none:
+                        error = "test could not list directory " + path
+                else:
+                    expanded = append(expanded, path)
+            else:
+                let found = 0
+                for name in names:
+                    if ends_with(name, "_test.zp"):
+                        found = found + 1
+                        if ends_with(path, "/"):
+                            expanded = append(expanded, path + name)
+                        else:
+                            expanded = append(expanded, path + "/" + name)
+                if found == 0 and error == none:
+                    error = "test found no *_test.zp files in " + path
+    return {"files": expanded, "error": error}
+
 export fn seed_test_command(args):
     let json_output = false
     let fail_fast = false
@@ -225,7 +272,11 @@ export fn seed_test_command(args):
                         files = append(files, arg)
         i = i + 1
     if error == none and len(files) == 0:
-        error = "test requires explicit *_test.zp files (seed has no list_dir primitive for directory discovery)"
+        error = "test requires *_test.zp files or a directory containing them"
+    if error == none:
+        let expanded = seed_test_expand(files)
+        files = expanded["files"]
+        error = expanded["error"]
     if error != none:
         if json_output:
             return seed_result(["{\"ok\":false,\"schema\":\"zepa.test\",\"schema_version\":1,\"scope\":\"seed_frontend\",\"passed\":0,\"failed\":0,\"skipped\":0,\"tests\":[],\"diagnostics\":[{\"code\":\"ZEPA-USAGE-001\",\"kind\":\"UsageError\",\"severity\":\"error\",\"file\":\"\",\"line\":0,\"column\":0,\"message\":\"" + seed_json_escape(error) + "\"}]}"], 2)
@@ -269,6 +320,217 @@ export fn seed_test_command(args):
         return seed_result(lines, 1)
     return seed_result(lines, 0)
 
+# M5 (self-host roadmap): seed build emits C through the Zepa-owned
+# c_backend.zp imported by the seed chain, then links it by invoking
+# a C compiler through process_run (direct exec, no shell; the
+# 10s/1MiB/UTF-8/capability contract of the Rust evaluator and both
+# C emitters). self_hosted stays false: the owned C runtime caps,
+# stage2/stage3 evidence and reproducibility normalization below are
+# still open (scripts/bootstrap/seed_self_build_gate.sh).
+#
+# Exact contract:
+#   zepa build <file.zp>                      emit <file>.c + link <file>
+#   zepa build <file.zp> -o <exe>             emit <file>.c + link <exe>
+#   zepa build <file.zp> --emit-c <out.c>     emit only (first-batch form)
+#   zepa build <file.zp> --emit-c <out.c> -o <exe>
+#                                             emit <out.c> + link <exe>
+#   --emit-only                               emit only, default .c path
+#   --cc <compiler>                           single command/path token
+# Link argv mirrors host compile_c: <cc> -O0 -o <exe> <out.c>, plus
+# -lsqlite3 only when the emitted C carries the exact db marker line
+# (one retry with -l:libsqlite3.so.0 on "cannot find -lsqlite3", the
+# Linux runtime-only fallback). -O0 because optimizer passes are
+# superlinear on the giant single-main emitted C (compile_c notes).
+#
+# Declared divergences from host find_c_compiler/compile_c, each
+# blocked on a missing seed primitive, not silently approximated:
+# - ZEPA_CC/CC env overrides cannot be read (no env builtin in the
+#   62-builtin manifest); --cc is the exact override surface.
+# - Discovery probes known install paths with exists() (gcc, clang,
+#   cc; /usr/bin, /usr/local/bin, Homebrew, fixed MinGW dirs), then
+#   falls back to bare "cc" resolved by the OS PATH search. No
+#   list_dir, so no MSVC install-tree walk.
+# - MSVC cl/cl.exe is rejected: it needs a vcvars shell, /Fe:/Fo:
+#   flags and PE timestamp normalization. Use gcc/clang (incl.
+#   MinGW) via --cc, or the external host compile_c contract.
+# - No reproducibility normalization (Linux build-id strip, Mach-O
+#   LC_UUID rewrite, PE checksum): seed file IO is text-only, so
+#   byte-identical fixpoint evidence still needs compile_c or a
+#   future binary-IO surface. Linked output is not claimed
+#   byte-reproducible.
+# - process_run caps the link at 10 seconds. Small programs link
+#   well inside it; cc on the seed subject's own C measured ~13s at
+#   -O0 in compile_c notes, so stage2 self-link will hit the cap
+#   until the deadline becomes configurable. The failure is
+#   reported, never hidden.
+# - Default exe path has no .exe suffix (no platform builtin); on
+#   Windows gcc appends .exe itself, so pass -o for an exact path.
+# cc start failure (missing compiler, ZEPA_UNTRUSTED) is caught and
+# reported as cc_start_failed; a nonzero cc status propagates as
+# the build exit code with cc stderr lines forwarded (owned-backend
+# capture truncates each stream to 255 bytes, declared there).
+
+export fn seed_build_strip_zp(path):
+    if ends_with(path, ".zp"):
+        return substring(path, 0, len(path) - 3)
+    return path
+
+export fn seed_cc_is_msvc(compiler):
+    let base = compiler
+    let i = 0
+    while true:
+        if i >= len(compiler):
+            break
+        let ch = char_at(compiler, i)
+        if ch == "/" or ch == "\\":
+            base = substring(compiler, i + 1, len(compiler))
+        i = i + 1
+    return base == "cl" or base == "cl.exe" or base == "CL" or base == "CL.EXE"
+
+export fn seed_find_c_compiler():
+    let candidates = ["/usr/bin/gcc", "/usr/bin/clang", "/usr/bin/cc", "/usr/local/bin/gcc", "/usr/local/bin/clang", "/usr/local/bin/cc", "/opt/homebrew/bin/gcc", "/opt/homebrew/bin/clang", "/opt/homebrew/bin/cc", "C:/msys64/mingw64/bin/gcc.exe", "C:/msys64/ucrt64/bin/gcc.exe", "C:/TDM-GCC-64/bin/gcc.exe"]
+    for candidate in candidates:
+        if exists(candidate):
+            return candidate
+    return "cc"
+
+export fn seed_c_lines_need_sqlite(lines):
+    for line in lines:
+        if trim(line) == "marker: ZEPA_DB_SQLITE_LINK). Semantics mirror native stdlib_db.rs:":
+            return true
+    return false
+
+export fn seed_build_link(compiler, c_path, exe_path, need_sqlite):
+    let cc_args = ["-O0", "-o", exe_path, c_path]
+    if need_sqlite:
+        cc_args = append(cc_args, "-lsqlite3")
+    let result = none
+    let start_error = none
+    try:
+        result = process_run(compiler, cc_args, 120000)
+    catch host_error:
+        start_error = host_error
+    if start_error != none:
+        if contains(str(start_error), "exceeded the 10 second limit"):
+            return {"error_lines": ["error: cc_timeout:" + str(start_error), "process_run caps cc at 10 seconds and this link needs longer; link externally (host compile_c) until the deadline is configurable"], "exit_code": 1, "ok": false}
+        return {"error_lines": ["error: cc_start_failed:" + str(start_error), "no C compiler could be started as " + compiler + "; pass --cc <compiler> (single command/path, no shell) or use --emit-c for the external link step"], "exit_code": 1, "ok": false}
+    if result["status"] != 0 and need_sqlite and contains(result["stderr"], "cannot find -lsqlite3"):
+        let retry_args = ["-O0", "-o", exe_path, c_path, "-l:libsqlite3.so.0"]
+        let retry_error = none
+        try:
+            result = process_run(compiler, retry_args, 120000)
+        catch host_error:
+            retry_error = host_error
+        if retry_error != none:
+            return {"error_lines": ["error: cc_start_failed:" + str(retry_error)], "exit_code": 1, "ok": false}
+    if result["status"] == 0:
+        return {"error_lines": [], "exit_code": 0, "ok": true}
+    let lines = ["error: cc_failed:" + str(result["status"]) + " (" + compiler + " -O0 -o " + exe_path + " " + c_path + ")"]
+    for err_line in split(result["stderr"], "\n"):
+        if trim(err_line) != "":
+            lines = append(lines, err_line)
+    if contains(result["stderr"], "exceeded the 10 second limit"):
+        lines = append(lines, "process_run caps cc at 10 seconds; link externally (host compile_c) until the deadline is configurable")
+    let exit_code = result["status"]
+    if exit_code <= 0:
+        exit_code = 1
+    return {"error_lines": lines, "exit_code": exit_code, "ok": false}
+
+export fn seed_build_command(args):
+    let path = none
+    let out_path = none
+    let exe_path = none
+    let compiler = none
+    let emit_only = false
+    let named_c = false
+    let error = none
+    let i = 1
+    while true:
+        if i >= len(args):
+            break
+        let arg = args[i]
+        if arg == "--emit-c":
+            named_c = true
+            if i + 1 >= len(args):
+                error = "--emit-c requires an output .c path"
+            else:
+                i = i + 1
+                out_path = args[i]
+        else:
+            if arg == "-o":
+                if i + 1 >= len(args):
+                    error = "-o requires an output executable path"
+                else:
+                    i = i + 1
+                    exe_path = args[i]
+            else:
+                if arg == "--cc":
+                    if i + 1 >= len(args):
+                        error = "--cc requires a compiler command or path"
+                    else:
+                        i = i + 1
+                        compiler = args[i]
+                else:
+                    if arg == "--emit-only":
+                        emit_only = true
+                    else:
+                        if starts_with(arg, "-"):
+                            error = "unknown build option: " + arg
+                        else:
+                            if path != none:
+                                error = "unexpected extra argument: " + arg
+                            else:
+                                path = arg
+        i = i + 1
+    if error == none and path == none:
+        error = "build requires a .zp file"
+    if error == none and emit_only and exe_path != none:
+        error = "--emit-only cannot be combined with -o"
+    if error != none:
+        return seed_result(["error: " + error, seed_usage()], 2)
+    if not exists(path):
+        return seed_result(["error: file_not_found:" + path], 1)
+    if out_path == none:
+        out_path = seed_build_strip_zp(path) + ".c"
+    # Bare `build file.zp` links to the default exe path;
+    # `--emit-c out.c` alone stays emit-only (first-batch form);
+    # -o or an explicit --cc always implies link intent.
+    let link = false
+    if not emit_only:
+        if exe_path != none or compiler != none or not named_c:
+            link = true
+    if link and exe_path == none:
+        exe_path = seed_build_strip_zp(path)
+    if link and compiler == none:
+        compiler = seed_find_c_compiler()
+    if link and seed_cc_is_msvc(compiler):
+        return seed_result(["error: cc_unsupported_msvc:" + compiler, "seed build links with gcc/clang argv only (no vcvars shell, no PE normalization); pass --cc <gcc-or-clang> or use --emit-c with the external host compile_c step"], 2)
+    let resolved = runner_resolve_imports(read_text(path), [path])
+    if resolved["error"] != none:
+        return seed_result(["error: " + resolved["error"]], 1)
+    let checked = seed_compile_program_checked(resolved["source"])
+    if not checked["ok"]:
+        let first_diag = checked["diagnostics"][0]
+        return seed_result(["error: syntax_error:" + str(first_diag["line"]) + ":" + first_diag["message"]], 1)
+    let generated = c_backend_emit(checked["program"])
+    if generated["status"] == "rejected":
+        return seed_result(["error: c_backend_rejected:" + generated["error"]], 1)
+    write_text(out_path, join(generated["lines"], "\n") + "\n")
+    let lines = ["emitted C: " + out_path + " (" + str(len(generated["lines"])) + " lines, seed c_backend scope)"]
+    if not link:
+        let hint_exe = out_path
+        if ends_with(out_path, ".c"):
+            hint_exe = substring(out_path, 0, len(out_path) - 2)
+        lines = append(lines, "native link skipped (emit-only): cc -O0 " + out_path + " -o " + hint_exe)
+        return seed_result(lines, 0)
+    let linked = seed_build_link(compiler, out_path, exe_path, seed_c_lines_need_sqlite(generated["lines"]))
+    if not linked["ok"]:
+        for err_line in linked["error_lines"]:
+            lines = append(lines, err_line)
+        return seed_result(lines, linked["exit_code"])
+    lines = append(lines, "linked: " + exe_path + " (cc: " + compiler + " -O0 via process_run, seed c_backend scope)")
+    return seed_result(lines, 0)
+
 export fn seed_doctor_command(args):
     let parsed = seed_tool_args(args, false)
     if parsed["error"] != none:
@@ -303,6 +565,8 @@ export fn seed_dispatch(args):
         if result["error"] != none:
             lines = append(lines, "error: " + result["error"])
         return seed_result(lines, result["exit_code"])
+    if command == "build":
+        return seed_build_command(args)
     if command == "check":
         return seed_check_command(args)
     if command == "fmt":

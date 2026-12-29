@@ -113,6 +113,7 @@ pub(crate) fn typed_ir_json(path: &Path) -> ZepaResult<String> {
 #[derive(Clone, Default)]
 struct FnSig {
     type_params: Vec<String>,
+    type_defaults: Vec<Option<String>>,
     params: Vec<(String, Option<String>)>,
     return_type: Option<String>,
     is_async: bool,
@@ -138,12 +139,14 @@ struct TypedIrEnv {
 
 fn fn_sig(
     type_params: &[String],
+    type_defaults: &[Option<String>],
     params: &[(String, Option<String>, Option<String>)],
     return_type: &Option<String>,
     is_async: bool,
 ) -> FnSig {
     FnSig {
         type_params: type_params.to_vec(),
+        type_defaults: type_defaults.to_vec(),
         params: params
             .iter()
             .map(|(name, annotation, _)| (name.clone(), annotation.clone()))
@@ -173,6 +176,7 @@ fn collect_typed_ir_declarations(program: &Program, env: &mut TypedIrEnv) {
             Stmt::Function {
                 name,
                 type_params,
+                type_defaults,
                 params,
                 return_type,
                 is_async,
@@ -180,7 +184,7 @@ fn collect_typed_ir_declarations(program: &Program, env: &mut TypedIrEnv) {
             } => {
                 env.functions.insert(
                     name.clone(),
-                    fn_sig(type_params, params, return_type, *is_async),
+                    fn_sig(type_params, type_defaults, params, return_type, *is_async),
                 );
             }
             Stmt::Class { name, base, body } => {
@@ -193,6 +197,7 @@ fn collect_typed_ir_declarations(program: &Program, env: &mut TypedIrEnv) {
                         Stmt::Function {
                             name: method,
                             type_params,
+                            type_defaults,
                             params,
                             return_type,
                             is_async,
@@ -200,7 +205,7 @@ fn collect_typed_ir_declarations(program: &Program, env: &mut TypedIrEnv) {
                         } => {
                             info.methods.insert(
                                 method.clone(),
-                                fn_sig(type_params, params, return_type, *is_async),
+                                fn_sig(type_params, type_defaults, params, return_type, *is_async),
                             );
                         }
                         Stmt::Declaration {
@@ -590,7 +595,19 @@ fn inferred_call_type(
     // An arity mismatch is unknown here (the diagnostic surface
     // owns the error), never a guessed substitution.
     if !type_args.is_empty() {
-        if type_args.len() != sig.type_params.len() {
+        // Partial explicit lists fill the rest from defaults; a
+        // remaining parameter without a default is unknown here
+        // (the diagnostic surface owns the arity error).
+        if type_args.len() > sig.type_params.len()
+            || sig.type_params[type_args.len()..]
+                .iter()
+                .enumerate()
+                .any(|(offset, _)| {
+                    !sig.type_defaults
+                        .get(type_args.len() + offset)
+                        .is_some_and(Option::is_some)
+                })
+        {
             return "unknown".into();
         }
         for (param, actual) in sig.type_params.iter().zip(type_args.iter()) {
@@ -614,6 +631,26 @@ fn inferred_call_type(
             let actual = inferred_expr_type(value, env);
             if !bind_type_params(annotation, &actual, &sig.type_params, &mut bindings) {
                 return "unknown".into();
+            }
+        }
+    }
+    // Inference/explicit bindings win; defaults fill only what is
+    // still unbound, in order (earlier-parameter references resolve).
+    for (param, default) in sig.type_params.iter().zip(sig.type_defaults.iter()) {
+        if bindings.contains_key(param) {
+            continue;
+        }
+        if let Some(default) = default {
+            let references_bound = sig.type_params.iter().all(|referenced| {
+                !default
+                    .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+                    .any(|token| token == referenced)
+                    || bindings.contains_key(referenced)
+            });
+            if references_bound {
+                if let Some(resolved) = substitute_type_params(default, &bindings) {
+                    bindings.insert(param.clone(), resolved);
+                }
             }
         }
     }
@@ -1044,6 +1081,7 @@ fn stmt_json(statement: &Spanned<Stmt>) -> JsonValue {
         Stmt::Function {
             name,
             type_params,
+            type_defaults,
             params,
             return_type,
             body,
@@ -1058,6 +1096,9 @@ fn stmt_json(statement: &Spanned<Stmt>) -> JsonValue {
             fields.insert("name", json!(name));
             if !type_params.is_empty() {
                 fields.insert("type_params", json!(type_params));
+            }
+            if type_defaults.iter().any(Option::is_some) {
+                fields.insert("type_defaults", json!(type_defaults));
             }
             fields.insert(
                 "params",

@@ -1,0 +1,2 @@
+fn pair<T = U, U>(left: T, right: U) -> T:
+    return left

@@ -81,7 +81,8 @@ say len(c_backend_validation_opcode_manifest())
 say c_backend_validation_contract()["status"]
 EOF
 # Expected opcode count must match len(c_backend_validation_opcode_manifest()):
-# 69 after try_begin/try_end/raise were added. Update this line if the manifest
+# 77 after class_def/field_*/method_call/super_call were added (M5).
+# Update this line if the manifest
 # grows or shrinks; do not hard-code a stale count.
 cat > "$expected" <<'EOF'
 validated
@@ -90,7 +91,7 @@ rejected
 rejected
 validated
 rejected
-69
+77
 zepa_owned_validation_slice
 EOF
 if ! run_zepa "$(basename "$runner")" > "$out"; then
@@ -129,7 +130,10 @@ fi
 # the backend cannot lower would otherwise validate and then emit nothing.
 cat > "$manifest_runner" <<'EOF'
 import "bootstrap/b4/c_backend.zp"
-let structural = ["call", "function_def"]
+# class_def/method_call/super_call are emit-loop structural (like
+# call/function_def): c_backend_emit handles them with the class/
+# method indexes; pinned end-to-end by verify_b4_m5_lowering_gaps.sh.
+let structural = ["call", "function_def", "class_def", "method_call", "super_call"]
 for op in c_backend_validation_opcode_manifest():
     if contains(structural, op):
         continue
@@ -142,6 +146,12 @@ for op in c_backend_validation_opcode_manifest():
         instruction = {"op": "make_list", "count": 0}
     if op == "store" or op == "load":
         instruction = {"op": op, "name": "x"}
+    if op == "field_load" or op == "field_store":
+        instruction = {"op": op, "receiver": "x", "field": "f"}
+    if op == "field_load_value":
+        instruction = {"op": op, "field": "f"}
+    if op == "field_load_path" or op == "field_store_path":
+        instruction = {"op": op, "path": ["x", "f"]}
     if len(c_backend_emit_instruction(instruction)) == 0:
         say "missing_emitter:" + op
 EOF

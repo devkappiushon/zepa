@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zepa.dev/schemas/zepa-test.schema.json",
+  "title": "zepa test --json envelope (schema_version 1, frozen)",
+  "type": "object",
+  "required": ["ok", "schema", "schema_version", "passed", "failed", "skipped", "tests", "diagnostics"],
+  "properties": {
+    "ok": {"type": "boolean"},
+    "schema": {"const": "zepa.test"},
+    "schema_version": {"const": 1},
+    "passed": {"type": "integer", "minimum": 0},
+    "failed": {"type": "integer", "minimum": 0},
+    "skipped": {"type": "integer", "minimum": 0},
+    "tests": {"type": "array"},
+    "diagnostics": {"type": "array", "items": {"$ref": "zepa-diagnostic.schema.json"}}
+  },
+  "additionalProperties": true
+}

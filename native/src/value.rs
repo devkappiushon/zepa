@@ -18,6 +18,8 @@ pub(crate) struct Param {
 pub(crate) struct StaticSignature {
     pub(crate) params: Vec<Param>,
     pub(crate) type_params: Vec<String>,
+    /// Parallel to `type_params`; empty when no type parameters.
+    pub(crate) type_defaults: Vec<Option<String>>,
     pub(crate) return_annotation: Option<String>,
 }
 

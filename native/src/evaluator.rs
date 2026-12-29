@@ -1375,6 +1375,38 @@ fn direct_io_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, String
     direct_io_builtin_with_context(name, args, None)
 }
 
+/// M5 list_dir primitive: sorted entry names of one directory.
+/// Read-only, capability-gated like read_text, workspace-confined via
+/// confined_path (a ".." escape is rejected there), capped so a huge
+/// directory cannot grow an unbounded list. Names only, never paths;
+/// "." and ".." are excluded. The seed VM catches the Err and pushes
+/// the error value list_dir_failed, matching both C backends.
+const MAX_LIST_DIR_ENTRIES: usize = 4096;
+
+fn list_dir_sorted(path: &Path) -> Result<Value, String> {
+    let entries = fs::read_dir(path)
+        .map_err(|error| format!("list_dir failed: {}: {error}", path.display()))?;
+    let mut names = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("list_dir failed: {error}"))?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| "list_dir failed: entry name is not valid UTF-8".to_string())?;
+        if name == "." || name == ".." {
+            continue;
+        }
+        if names.len() >= MAX_LIST_DIR_ENTRIES {
+            return Err(format!(
+                "list_dir failed: more than {MAX_LIST_DIR_ENTRIES} entries"
+            ));
+        }
+        names.push(name);
+    }
+    names.sort();
+    Ok(Value::List(names.into_iter().map(Value::Text).collect()))
+}
+
 // ---- stdio primitives (owned-LSP blocker L1) ----
 // `stdin_read_line()` -> text without the trailing newline, or none at
 // end of input. `stdin_read_exact(n)` -> text of exactly n UTF-8 bytes
@@ -1449,6 +1481,7 @@ fn direct_io_builtin_with_context(
             | "write_lines"
             | "file_metadata"
             | "atomic_write"
+            | "list_dir"
             | "web_static"
             | "web_static_spa"
     ) {
@@ -1571,6 +1604,22 @@ fn direct_io_builtin_with_context(
             };
             atomic_write_with_context(Path::new(path), content, context.as_deref())?;
             Ok(Some(Value::None))
+        }
+        "list_dir" => {
+            if args.len() != 1 {
+                return Err(format!("list_dir expects 1 argument, got {}", args.len()));
+            }
+            let Value::Text(path) = &args[0] else {
+                return Err("list_dir expects a text path".into());
+            };
+            if path.is_empty() {
+                return Err("list_dir failed: empty path".into());
+            }
+            Ok(Some(list_dir_sorted(&confined_path(
+                Path::new(path),
+                "list_dir",
+                context.as_deref(),
+            )?)?))
         }
         "read_text" => {
             if args.len() != 1 {
@@ -1809,7 +1858,8 @@ const MAX_HTTP_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_HTTP_REQUEST_BYTES: usize = 64 * 1024;
 const MAX_STATIC_ASSET_BYTES: usize = 2 * 1024 * 1024;
 const MAX_STATIC_ASSET_PATH_BYTES: usize = 2 * 1024;
-const PROCESS_TIMEOUT: Duration = Duration::from_secs(10);
+const PROCESS_TIMEOUT_DEFAULT_MS: u64 = 10_000;
+const PROCESS_TIMEOUT_MAX_MS: u64 = 3_600_000;
 const SERVER_TIMEOUT: Duration = Duration::from_secs(10);
 
 fn configuration_directory() -> String {
@@ -2983,6 +3033,7 @@ fn web_serve_with_context(
     funcs: &HashMap<String, Rc<Function>>,
     context: &mut ExecutionContext,
 ) -> Result<Value, String> {
+    require_capability("network access")?;
     if args.len() != 2 && args.len() != 3 {
         return Err("web_serve expects routes, port, and optional max_requests".into());
     }
@@ -3252,14 +3303,78 @@ fn parse_url(value: &str) -> Result<Value, String> {
     Ok(map_value(entries))
 }
 
+/// Deadline resolution for process_run: an explicit timeout_ms
+/// argument wins, then ZEPA_PROCESS_TIMEOUT_MS (legacy
+/// ZAP_PROCESS_TIMEOUT_MS via env_compat), then the historical
+/// 10 second default. Valid range is 1..=3_600_000 ms (1 hour cap,
+/// so a seed build can request 120_000 for cc without an unbounded
+/// wait). The seed VM and both C emitters implement the same
+/// contract; see scripts/bootstrap/verify_b4_c_backend_process_run.sh.
+fn process_timeout_ms(requested: Option<i64>, env_value: Option<&str>) -> Result<u64, String> {
+    if let Some(requested) = requested {
+        if !(1..=PROCESS_TIMEOUT_MAX_MS as i64).contains(&requested) {
+            return Err("process_run expects a positive integer timeout_ms up to 3600000".into());
+        }
+        return Ok(requested as u64);
+    }
+    let Some(env_value) = env_value else {
+        return Ok(PROCESS_TIMEOUT_DEFAULT_MS);
+    };
+    // Digits only, matching the C emitters (no sign/space/plus).
+    if env_value.is_empty() || !env_value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(
+            "process_run ZEPA_PROCESS_TIMEOUT_MS must be a positive integer up to 3600000".into(),
+        );
+    }
+    match env_value.parse::<u64>() {
+        Ok(parsed) if (1..=PROCESS_TIMEOUT_MAX_MS).contains(&parsed) => Ok(parsed),
+        _ => Err(
+            "process_run ZEPA_PROCESS_TIMEOUT_MS must be a positive integer up to 3600000".into(),
+        ),
+    }
+}
+
+fn process_timeout_error(timeout_ms: u64) -> String {
+    if timeout_ms % 1000 == 0 {
+        format!(
+            "process_run exceeded the {} second limit",
+            timeout_ms / 1000
+        )
+    } else {
+        format!("process_run exceeded the {timeout_ms} millisecond limit")
+    }
+}
+
 fn process_run(args: &[Value]) -> Result<Value, String> {
     require_capability("process execution")?;
-    if args.len() != 2 {
+    if args.len() != 2 && args.len() != 3 {
         return Err(format!(
-            "process_run expects 2 arguments, got {}",
+            "process_run expects 2 or 3 arguments, got {}",
             args.len()
         ));
     }
+    let requested_timeout = match args.get(2) {
+        None => None,
+        Some(Value::Number(value)) => Some(*value),
+        Some(_) => {
+            return Err("process_run expects a positive integer timeout_ms up to 3600000".into())
+        }
+    };
+    // An explicit argument wins outright: a malformed env value is
+    // only consulted (and only errors) for the 2-argument form.
+    let timeout_ms =
+        if requested_timeout.is_some() {
+            process_timeout_ms(requested_timeout, None)?
+        } else {
+            match crate::env_compat::env_var("ZEPA_PROCESS_TIMEOUT_MS") {
+                Ok(value) => process_timeout_ms(None, Some(&value))?,
+                Err(std::env::VarError::NotPresent) => process_timeout_ms(None, None)?,
+                Err(std::env::VarError::NotUnicode(_)) => return Err(
+                    "process_run ZEPA_PROCESS_TIMEOUT_MS must be a positive integer up to 3600000"
+                        .into(),
+                ),
+            }
+        };
     let Value::Text(command) = &args[0] else {
         return Err("process_run expects a text command".into());
     };
@@ -3294,7 +3409,7 @@ fn process_run(args: &[Value]) -> Result<Value, String> {
         .ok_or_else(|| "process_run failed to capture stderr".to_string())?;
     let stdout_reader = thread::spawn(|| read_process_output(stdout_pipe));
     let stderr_reader = thread::spawn(|| read_process_output(stderr_pipe));
-    let deadline = Instant::now() + PROCESS_TIMEOUT;
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -3302,10 +3417,7 @@ fn process_run(args: &[Value]) -> Result<Value, String> {
                 terminate_process_tree(&mut child);
                 let _ = stdout_reader.join();
                 let _ = stderr_reader.join();
-                return Err(format!(
-                    "process_run exceeded the {} second limit",
-                    PROCESS_TIMEOUT.as_secs()
-                ));
+                return Err(process_timeout_error(timeout_ms));
             }
             Ok(None) => thread::sleep(Duration::from_millis(10)),
             Err(error) => return Err(format!("process_run failed while waiting: {error}")),
@@ -5944,6 +6056,7 @@ fn execute_ast_program_with_frame(
             Stmt::Function {
                 name,
                 type_params,
+                type_defaults: _,
                 params,
                 return_type,
                 body,
@@ -6589,9 +6702,9 @@ mod tests {
     use super::{
         configuration_path, direct_builtin, direct_external_builtin, direct_io_builtin,
         execute_ast_program, execute_ast_program_with_context, execute_lines, http_serve_once,
-        infer_runtime_substitution, json_to_value, require_capability_for_mode,
-        validate_network_destination_for_mode, value_to_json, web_path_matches,
-        web_route_path_is_valid, web_serve_on_listener, web_validate_route_table,
+        infer_runtime_substitution, json_to_value, process_timeout_error, process_timeout_ms,
+        require_capability_for_mode, validate_network_destination_for_mode, value_to_json,
+        web_path_matches, web_route_path_is_valid, web_serve_on_listener, web_validate_route_table,
         web_validate_routes, MAX_HTTP_REQUEST_BYTES,
     };
     use crate::ast::parse_program;
@@ -6610,6 +6723,37 @@ mod tests {
         thread,
         time::Duration,
     };
+
+    #[test]
+    fn process_run_deadline_defaults_and_overrides() {
+        // Backwards compatible default, env override, arg wins.
+        assert_eq!(process_timeout_ms(None, None), Ok(10_000));
+        assert_eq!(process_timeout_ms(None, Some("120000")), Ok(120_000));
+        assert_eq!(process_timeout_ms(Some(300), Some("120000")), Ok(300));
+        assert_eq!(process_timeout_ms(Some(3_600_000), None), Ok(3_600_000));
+        for bad in [0, -1, 3_600_001] {
+            assert!(process_timeout_ms(Some(bad), None)
+                .unwrap_err()
+                .contains("positive integer timeout_ms"));
+        }
+        for bad in ["", "0", "-5", "+300", "abc", "1.5", "3600001", " 300"] {
+            assert!(process_timeout_ms(None, Some(bad))
+                .unwrap_err()
+                .contains("ZEPA_PROCESS_TIMEOUT_MS"));
+        }
+        assert_eq!(
+            process_timeout_error(10_000),
+            "process_run exceeded the 10 second limit"
+        );
+        assert_eq!(
+            process_timeout_error(120_000),
+            "process_run exceeded the 120 second limit"
+        );
+        assert_eq!(
+            process_timeout_error(300),
+            "process_run exceeded the 300 millisecond limit"
+        );
+    }
 
     #[test]
     fn propagates_uncaught_raise_as_runtime_flow() {
@@ -8152,6 +8296,50 @@ assert(join(sorted, ",") == "1,2,4,8", "sort failed")
             .flatten()
             .any(|entry| entry.file_name().to_string_lossy().starts_with(&prefix)));
         let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn list_dir_builtin_returns_sorted_names_and_fails_closed() {
+        let root = std::env::temp_dir().join(format!(
+            "zepa-list-dir-{}-{}",
+            std::process::id(),
+            super::ATOMIC_WRITE_COUNTER_FALLBACK.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("sub")).expect("fixture directory");
+        fs::create_dir_all(root.join("empty")).expect("empty fixture directory");
+        for name in ["z_test.zp", "a_test.zp", "c.txt"] {
+            fs::write(root.join(name), "x").expect("fixture file");
+        }
+        let root_text = root.to_string_lossy().into_owned();
+        let value = direct_io_builtin("list_dir", &[Value::Text(root_text)])
+            .expect("list_dir should succeed")
+            .expect("list_dir is a direct io builtin");
+        assert_eq!(
+            value,
+            Value::List(vec![
+                Value::Text("a_test.zp".into()),
+                Value::Text("c.txt".into()),
+                Value::Text("empty".into()),
+                Value::Text("sub".into()),
+                Value::Text("z_test.zp".into()),
+            ])
+        );
+        let empty = root.join("empty").to_string_lossy().into_owned();
+        assert_eq!(
+            direct_io_builtin("list_dir", &[Value::Text(empty)]).expect("empty dir"),
+            Some(Value::List(Vec::new()))
+        );
+        let missing = root.join("missing").to_string_lossy().into_owned();
+        assert!(direct_io_builtin("list_dir", &[Value::Text(missing)])
+            .expect_err("missing directory must fail")
+            .contains("list_dir failed"));
+        let file = root.join("c.txt").to_string_lossy().into_owned();
+        assert!(direct_io_builtin("list_dir", &[Value::Text(file)]).is_err());
+        assert!(direct_io_builtin("list_dir", &[Value::Text(String::new())]).is_err());
+        assert!(direct_io_builtin("list_dir", &[]).is_err());
+        assert!(direct_io_builtin("list_dir", &[Value::Number(1)]).is_err());
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]

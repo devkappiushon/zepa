@@ -11,20 +11,22 @@
 # green on 3 platforms. Not CI-wired; exit 3 = blocked (distinct
 # from 1 = regression) so a future wiring cannot silently pass.
 #
-# Missing pieces (mega-9 list, updated mega-12 2026-12-27):
-#  1. C emission in the seed chain: bootstrap/b4/c_backend.zp exists
-#     (owned C emitter, manifest 61 builtins) but is NOT imported by
-#     seed_main.zp; the seed binary is produced by Python
-#     host/zepa-bootstrap/{compile,c_backend}.py. The seed cannot
-#     emit C for any program, including itself.
-#  2. Process execution primitive: no builtin to invoke `cc`
-#     (no exec/spawn in seed VM or either C backend manifest).
-#  3. Directory listing primitive: no list_dir in seed VM / C
-#     backends (also blocks `zepa test <dir>` discovery, M4).
-#  Done since mega-9: C db_* sqlite linkage (mega-10 gate 38) and
+# Integrated M5 A+B+C+D (2026-12-29): dynamic runtime, list_dir manifest63, seed build cc, lowering class/falloff opcode77. Remaining: process_run deadline, seed2 acceptance, seed3 fixpoint, 3-platform. self_hosted=false.
+#  Done since mega-9: C db_* sqlite linkage (mega-10 gate 38),
 #  guest assert(cond[, message]) in both C emitters (mega-12,
-#  scripts/bootstrap/verify_b4_c_backend_assert.sh), so a seed-built
-#  binary can run the guest *_test.zp corpus assert-wise.
+#  scripts/bootstrap/verify_b4_c_backend_assert.sh), and
+#  process_run(command, [args][, timeout_ms]) -- direct exec, no
+#  shell, capability-gated, configurable deadline (timeout_ms arg
+#  > ZEPA_PROCESS_TIMEOUT_MS env > 10000 ms default, cap
+#  3600000 ms), 1MiB/UTF-8 contract -- in the seed VM and
+#  both C emitters (2026-12-28,
+#  scripts/bootstrap/verify_b4_c_backend_process_run.sh), so a
+#  seed-built binary can invoke `cc`, and list_dir(path) sorted
+#  entry names in the Rust host + seed VM + both C emitters
+#  (manifest 63, scripts/bootstrap/verify_b4_c_backend_list_dir.sh),
+#  so `zepa test <dir>` discovers *_test.zp files. Remaining
+#  blockers are the permanent-until-proven ones below (deadline,
+#  seed2 acceptance, seed3 fixpoint).
 #
 # Landing sequence when 1-2 exist:
 #  a. `zepa build <file.zp> [-o out]` in seed_dispatch: resolve
@@ -39,6 +41,13 @@
 set -uo pipefail
 ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$ROOT_DIR"
+# The seed-build cc link needs far more than the 10s process_run
+# default (cc ~22s user on the seed subject): the seed_entry cc
+# invocation must request it explicitly as
+# process_run(compiler, cc_args, 120000) (and the retry likewise).
+# This env default covers any 2-argument process_run caller this
+# gate drives, so a seed build run from here also gets >=120s.
+export ZEPA_PROCESS_TIMEOUT_MS="${ZEPA_PROCESS_TIMEOUT_MS:-120000}"
 
 blocked=0
 check_missing() {
@@ -56,19 +65,47 @@ grep -Fq 'self_hosted = false' bootstrap/contracts/VERSIONS.toml \
     && echo "STATUS:  self_hosted=false (correct until this gate passes)" \
     || echo "STATUS:  self_hosted not false -- investigate before trusting any pass"
 check_missing "c_backend.zp imported by seed chain" \
-    'import "bootstrap/b4/c_backend.zp"' bootstrap/b4/seed_main.zp
+    'import "bootstrap/b4/c_backend.zp"' bootstrap/b4/seed_entry.zp
 check_missing "seed build command in dispatch" \
     'command == "build"' bootstrap/b4/seed_entry.zp
-check_missing "process exec builtin in seed VM" \
-    'name == "exec"' bootstrap/b3/vm.zp
+check_missing "seed build invokes cc via process_run" \
+    'process_run(compiler, cc_args)' bootstrap/b4/seed_entry.zp
+check_missing "process_run builtin in seed VM" \
+    'name == "process_run"' bootstrap/b3/vm.zp
+check_missing "process_run in owned C manifest" \
+    '"process_run"' bootstrap/b4/c_backend.zp
+check_missing "process_run in Python C specs" \
+    '"process_run":' host/zepa-bootstrap/c_backend.py
+check_missing "configurable process_run deadline (env/arg)" \
+    'ZEPA_PROCESS_TIMEOUT_MS' native/src/evaluator.rs
 check_missing "list_dir builtin in seed VM" \
     'name == "list_dir"' bootstrap/b3/vm.zp
+check_missing "list_dir in owned C manifest" \
+    '"list_dir"' bootstrap/b4/c_backend.zp
+check_missing "list_dir in Python C specs" \
+    '"list_dir":' host/zepa-bootstrap/c_backend.py
 check_missing "assert in owned C manifest" \
     '"assert"' bootstrap/b4/c_backend.zp
 check_missing "assert in Python C specs" \
     '"assert":' host/zepa-bootstrap/c_backend.py
 check_missing "db_* in owned C manifest" \
     '"db_open"' bootstrap/b4/c_backend.zp
+check_missing "class_def in owned C manifest" \
+    '"class_def"' bootstrap/b4/c_backend.zp
+check_missing "method_call in owned C manifest" \
+    '"method_call"' bootstrap/b4/c_backend.zp
+check_missing "class_def in Python C supported ops" \
+    '"class_def"' host/zepa-bootstrap/c_backend.py
+check_missing "fall-off epilogue in seed lowering" \
+    'Fall-off epilogue' bootstrap/b4/seed_lowering.zp
+check_missing "fall-off epilogue in host lowering" \
+    'Fall-off epilogue' host/zepa-bootstrap/compile.py
+# Permanent-until-proven blockers (no grep can prove these):
+echo "READY:   dynamic owned C runtime (A: growable, handle stride 2^28; gate verify_b4_dynamic_runtime.sh)"
+echo "BLOCKED: stage2 seed2 acceptance + process_run deadline for cc link (integration pending proof)"
+echo "BLOCKED: reproducibility normalization + MSVC/env compiler discovery (external compile_c contract until binary-IO/env)"
+echo "BLOCKED: stage3 fixpoint byte-identical + 3-platform evidence"
+blocked=1
 
 if [ "$blocked" -ne 0 ]; then
     echo "RESULT: BLOCKED (exit 3) -- seed cannot rebuild itself yet; see header for landing sequence"
