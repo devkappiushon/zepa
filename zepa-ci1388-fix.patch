@@ -1,0 +1,19 @@
+diff --git a/scripts/bootstrap/verify_b4_vm_opcode_coverage.sh b/scripts/bootstrap/verify_b4_vm_opcode_coverage.sh
+index c7241a6b..c7031a0f 100644
+--- a/scripts/bootstrap/verify_b4_vm_opcode_coverage.sh
++++ b/scripts/bootstrap/verify_b4_vm_opcode_coverage.sh
+@@ -831,10 +831,10 @@ runner_argv_index:["second"]:ok:0
+ runner_argv_default_empty:[[],0]:ok:0
+ runner_argv_file:[2]:ok:0
+ zepa_owned_runner_entry_r3
+-seed_help:["usage: zepa run <file> [args...] | zepa check <file.zp> | zepa fmt [--check] <file.zp> | zepa lint <file.zp> | zepa test <file_test.zp>... | zepa doctor | zepa --help | zepa --version"]:0
+-seed_no_args:["usage: zepa run <file> [args...] | zepa check <file.zp> | zepa fmt [--check] <file.zp> | zepa lint <file.zp> | zepa test <file_test.zp>... | zepa doctor | zepa --help | zepa --version"]:2
+-seed_unknown:["error: unknown_command:bogus","usage: zepa run <file> [args...] | zepa check <file.zp> | zepa fmt [--check] <file.zp> | zepa lint <file.zp> | zepa test <file_test.zp>... | zepa doctor | zepa --help | zepa --version"]:2
+-seed_run_no_file:["error: run_requires_file","usage: zepa run <file> [args...] | zepa check <file.zp> | zepa fmt [--check] <file.zp> | zepa lint <file.zp> | zepa test <file_test.zp>... | zepa doctor | zepa --help | zepa --version"]:2
++seed_help:["usage: zepa run <file> [args...] | zepa build <file.zp> [--emit-c <out.c>] [-o <exe>] [--cc <compiler>] [--emit-only] | zepa check <file.zp> | zepa fmt [--check] <file.zp> | zepa lint <file.zp> | zepa test <file_test.zp|dir>... | zepa doctor | zepa --help | zepa --version"]:0
++seed_no_args:["usage: zepa run <file> [args...] | zepa build <file.zp> [--emit-c <out.c>] [-o <exe>] [--cc <compiler>] [--emit-only] | zepa check <file.zp> | zepa fmt [--check] <file.zp> | zepa lint <file.zp> | zepa test <file_test.zp|dir>... | zepa doctor | zepa --help | zepa --version"]:2
++seed_unknown:["error: unknown_command:bogus","usage: zepa run <file> [args...] | zepa build <file.zp> [--emit-c <out.c>] [-o <exe>] [--cc <compiler>] [--emit-only] | zepa check <file.zp> | zepa fmt [--check] <file.zp> | zepa lint <file.zp> | zepa test <file_test.zp|dir>... | zepa doctor | zepa --help | zepa --version"]:2
++seed_run_no_file:["error: run_requires_file","usage: zepa run <file> [args...] | zepa build <file.zp> [--emit-c <out.c>] [-o <exe>] [--cc <compiler>] [--emit-only] | zepa check <file.zp> | zepa fmt [--check] <file.zp> | zepa lint <file.zp> | zepa test <file_test.zp|dir>... | zepa doctor | zepa --help | zepa --version"]:2
+ seed_run_missing:["error: file_not_found:.zepa-seed-missing.zp"]:1
+ seed_run_file:["42"]:0
+ seed_run_argv:["2"]:0
