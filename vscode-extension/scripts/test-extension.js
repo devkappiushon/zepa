@@ -22,10 +22,10 @@ for (const relative of ['package.json', 'language-configuration.json', 'syntaxes
 }
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const grammar = JSON.parse(fs.readFileSync(path.join(root, 'syntaxes/zepa.tmLanguage.json'), 'utf8'));
-const cargo = fs.readFileSync(path.join(repositoryRoot, 'native', 'Cargo.toml'), 'utf8');
-const versionMatch = cargo.match(/^version\s*=\s*"([^"]+)"\s*$/m);
-if (!versionMatch || manifest.version !== versionMatch[1]) {
-  throw new Error('canonical extension version does not match native Cargo version');
+// The extension versions separately from the language (Marketplace
+// v0.3.0); assert its own version, never the native Cargo version.
+if (manifest.version !== '0.3.0') {
+  throw new Error('canonical extension version must be 0.3.0 (versions separately from the language)');
 }
 if (manifest.name !== 'zepa-language-support' || manifest.publisher !== 'ArkarYan' || manifest.main !== 'extension.js') {
   throw new Error('canonical extension package metadata is incomplete');

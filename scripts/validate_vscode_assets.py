@@ -61,19 +61,22 @@ def main() -> None:
         if "lineComment" not in configuration.get("comments", {}):
             fail(f"{label} language configuration is missing the # line comment")
 
-    cargo = CARGO_PATH.read_text(encoding="utf-8")
-    version_match = re.search(r'^version\s*=\s*"([^"]+)"\s*$', cargo, re.MULTILINE)
-    if not version_match:
-        fail("Cargo version is missing")
-    version = version_match.group(1)
+    # The VS Code extension versions separately from the language
+    # (Marketplace v0.3.0); assert its own version in both manifests,
+    # never the native Cargo version. Keep in sync with
+    # scripts/validate_release_version.sh.
+    extension_version = "0.3.0"
     for label, manifest in (
         ("editors/vscode", editor_manifest),
         ("vscode-extension", distribution_manifest),
     ):
         if manifest.get("name") != "zepa-language-support":
             fail(f"{label} package name must be zepa-language-support")
-        if manifest.get("version") != version:
-            fail(f"{label} manifest version does not match native Cargo version")
+        if manifest.get("version") != extension_version:
+            fail(
+                f"{label} manifest version must be {extension_version} "
+                "(extension versions separately from the language)"
+            )
 
     if distribution_manifest.get("publisher") != "ArkarYan":
         fail("canonical vscode-extension publisher must remain ArkarYan")

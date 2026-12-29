@@ -4,7 +4,9 @@ set -euo pipefail
 ROOT_DIR="$(git rev-parse --show-toplevel)"
 EXTENSION_DIR="$ROOT_DIR/vscode-extension"
 DIST_DIR="$EXTENSION_DIR/dist"
-EXPECTED_VERSION="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)"[[:space:]]*$/\1/p' "$ROOT_DIR/native/Cargo.toml" | head -n 1)"
+# Extension versions separately from the language (Marketplace v0.3.0);
+# the .vsix name carries the manifest version, not the Cargo version.
+EXPECTED_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$EXTENSION_DIR/package.json" | head -n 1)"
 
 cd "$ROOT_DIR"
 trap 'rm -rf "$DIST_DIR"' EXIT
