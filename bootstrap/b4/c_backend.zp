@@ -830,7 +830,7 @@ export fn c_backend_emit_list_dir_header():
 export fn c_backend_emit_process_header():
     let lines = []
     lines = append(lines, "/* process_run (M5 exec slice): direct exec, NO shell, mirroring the")
-    lines = append(lines, "   Rust reference evaluator (native/src/evaluator.rs process_run):")
+    lines = append(lines, "   reference evaluator process_run semantics:")
     lines = append(lines, "   capability-gated by ZEPA_UNTRUSTED=1 (legacy ZAP_UNTRUSTED=1),")
     lines = append(lines, "   stdin from the null device, stdout/stderr captured separately,")
     lines = append(lines, "   deadline with process-group/tree kill (default 10000 ms;")

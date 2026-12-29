@@ -475,7 +475,7 @@ def _emit_list_dir_runtime(lines):
 def _emit_process_runtime(lines):
     """Append the process_run runtime (only for process_run programs)."""
     lines.append("/* process_run (M5 exec slice): direct exec, NO shell, mirroring the")
-    lines.append("   Rust reference evaluator (native/src/evaluator.rs process_run):")
+    lines.append("   reference evaluator process_run semantics:")
     lines.append("   capability-gated by ZEPA_UNTRUSTED=1 (legacy ZAP_UNTRUSTED=1),")
     lines.append("   stdin from the null device, stdout/stderr captured separately,")
     lines.append("   deadline with process-group/tree kill (default 10000 ms;")
