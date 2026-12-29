@@ -466,8 +466,7 @@ mod tests {
         annotation_matches, is_allowed_annotation, is_allowed_annotation_with_type_params,
         parse_function_name_and_type_parameters, parse_function_name_type_parameters_and_defaults,
         parse_signature, parse_type_parameters_with_defaults, split_signature_params,
-        split_static_args,
-        static_literal_type,
+        split_static_args, static_literal_type,
     };
 
     #[test]

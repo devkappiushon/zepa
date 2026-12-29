@@ -19,7 +19,7 @@ const BUILTINS = [
   'say', 'print', 'len', 'type', 'range', 'enumerate', 'zip', 'map', 'filter', 'reduce',
   'now', 'sleep', 'has_env', 'env', 'path_join', 'basename', 'dirname', 'json_parse',
   'json_stringify', 'url_parse', 'url_encode', 'url_decode', 'http_get', 'http_request',
-  'process_run'
+  'process_run', 'list_dir'
 ];
 
 // Settings moved zap.* -> zepa.* with the rename. Read the new section

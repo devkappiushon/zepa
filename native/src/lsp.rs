@@ -2390,6 +2390,7 @@ mod tests {
             .filter_map(|item| item["label"].as_str())
             .collect::<Vec<_>>();
         for expected in [
+            "list_dir",
             "spawn",
             "task_join",
             "task_is_ready",
