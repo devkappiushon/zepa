@@ -2,9 +2,9 @@
 
 > **Redirect:** The full 15-step roadmap, 7 milestones, and contribution tracker lives in [TODO.md](../TODO.md). This file is a convenience entry point.
 >
-> B4 status (literal): B4 acceptance-contract certified; last full-evidence CI #1303 passed 20/20 on 2026-12-27 (pre-mega-9 master `6a471fa`); mega-9/mega-10 changes are NOT yet B4-verified (CI #1317 pending at last check); shipped CLI is the Rust reference (`self_hosted=false`).
+> B4 status (literal): partial — CI #1380 Linux+Windows only, macOS pending (not full 3-platform B4, not full green); last full-evidence CI #1303 passed 20/20 on 2026-12-27 (pre-mega-9 master `6a471fa`) and does not certify this tree; shipped CLI is the Rust reference (`self_hosted=false`).
 >
-> Current release: v2.13.0 Latest (published 2026-12-26, 18 assets). Registry index: 10 official packages live (0.1.0, signing pending); Zepa Studio catalog: 19 entries (not the installable count). The phase table below is the 2026-11-14 plan and its "Current boundary" column is historical where it conflicts with this line and [CURRENT_STATUS_EN.md](CURRENT_STATUS_EN.md).
+> Current release: v2.13.0 Latest published (2026-12-26); v2.14.0 prepared for 2027-01-01. Registry index: 79 packages live (signing pending, checksum-only). B4 partial (Linux+Windows, CI #1380), macOS pending; macOS asset pending; `self_hosted=false`. The phase table below is the 2026-11-14 plan and its "Current boundary" column is historical where it conflicts with this line and [CURRENT_STATUS_EN.md](CURRENT_STATUS_EN.md).
 
 ## AI-native roadmap (2026-11-14)
 

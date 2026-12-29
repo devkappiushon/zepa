@@ -32,10 +32,10 @@ If you discover a security vulnerability in Zepa, please report it responsibly:
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 2.13.x (latest) | Yes        |
-| < 2.13  | No — upgrade to the latest release |
+| 2.14.x (latest) | Yes        |
+| < 2.14  | No — upgrade to the latest release |
 
 ## Supported Release Lines
 
-- Latest `v2.13.x`
-- See [releases/tag/v2.13.0](https://github.com/hidecard/zepa/releases/tag/v2.13.0) for details.
+- Latest `v2.14.x`
+- See [releases/tag/v2.14.0](https://github.com/hidecard/zepa/releases/tag/v2.14.0) for details.

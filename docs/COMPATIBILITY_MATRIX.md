@@ -6,12 +6,12 @@ This document tracks version compatibility across Zepa components and platforms.
 
 | Component | Version | Notes |
 |-----------|---------|-------|
-| Compiler | 2.13.0 | Native Rust implementation |
-| Language | 2.13.0 | AST schema v1 |
-| Standard Library | 2.13.0 | 68 entries across 9 domains |
-| Package Format | 2.13.0 | `zepa.toml` manifest |
-| LSP | 2.13.0 | `zepa lsp` |
-| Bootstrap Stage | B4 certified | Acceptance-contract scope; genuine Zepa-produced-seed evidence passed Linux/Windows/macOS, CI run 50457457324; Rust remains reference owner |
+| Compiler | 2.14.0 | Native Rust implementation |
+| Language | 2.14.0 | AST schema v1 |
+| Standard Library | 2.14.0 | 68 entries across 9 domains |
+| Package Format | 2.14.0 | `zepa.toml` manifest |
+| LSP | 2.14.0 | `zepa lsp` |
+| Bootstrap Stage | B4 partial (Linux+Windows) | Acceptance-contract scope; current-tree evidence CI #1380 Linux+Windows only, macOS pending (not full 3-platform B4, not full green); last full 20/20 was #1303 on pre-mega-9 master; Rust remains reference owner, `self_hosted=false` |
 
 ## Platform Support
 

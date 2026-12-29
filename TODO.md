@@ -2,7 +2,7 @@
 
 **စစ်ဆေး/Update သည့်နေ့:** 2026-12-23
 **Repository:** [hidecard/zepa](https://github.com/hidecard/zepa)
-**Latest release:** [v2.13.0](https://github.com/hidecard/zepa/releases/tag/v2.13.0) (Latest, published 2026-12-26, 18 assets); registry 10 official packages live (signing pending), Studio catalog 19 entries (not installable count); B4 status (literal): B4 acceptance-contract certified; last full-evidence CI #1303 passed 20/20 on 2026-12-27 (pre-mega-9 master `6a471fa`); mega-9/mega-10 changes are NOT yet B4-verified (CI #1317 pending at last check); shipped CLI is the Rust reference (`self_hosted=false`).
+**Latest release:** [v2.13.0](https://github.com/hidecard/zepa/releases/tag/v2.13.0) (published 2026-12-26); **v2.14.0 prepared for 2027-01-01** (not yet published at bump time); registry **79 packages live** (signing pending, checksum-only); B4 **partial (Linux+Windows, CI #1380), macOS pending** — not full 3-platform B4 / not full green (last full 20/20 #1303, pre-mega-9); macOS release asset pending; M5 integration landed on master (fixpoint local pass seed2=seed3); shipped CLI is the Rust reference (`self_hosted=false`).
 **Current branch:** `master`
 **Bootstrap stage:** B4 certified (acceptance-contract scope; production ownership beyond contract remains open)
 
@@ -205,7 +205,7 @@ Zepa သည် established languages များနှင့် feature အရ 
 
 | အချက် | လက်ရှိအခြေအနေ | လိုအပ်ချက် |
 |---|---|---|
-| Public release | `v2.13.0` latest (B4 earned under Zap, B4 re-earned CI #1231/#1257 20/20) | နောက် release ကို clean preflight အောင်မြင်ပြီးမှ ထုတ်ရန် |
+| Public release | `v2.14.0` prepared for 2027-01-01 (B4 partial Linux+Windows, macOS pending; self_hosted=false) | နောက် release ကို clean preflight အောင်မြင်ပြီးမှ ထုတ်ရန် |
 | Native implementation | Rust reference/native owner | Zepa-owned implementation နှင့် differential parity လိုအပ် |
 | Bootstrap B1/B2 | Provisional, corpus-limited | General parser/type-checker/typed-IR acceptance လိုအပ် |
 | B3 package/build | Reference-only | Registry၊ resolver၊ lockfile၊ reproducible build လိုအပ် |

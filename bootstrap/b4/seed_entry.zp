@@ -24,7 +24,7 @@ import "bootstrap/b4/seed_lowering.zp"
 import "bootstrap/b4/c_backend.zp"
 
 export fn seed_version():
-    return "zepa 2.13.0 (seed)"
+    return "zepa 2.14.0 (seed)"
 
 export fn seed_usage():
     return "usage: zepa run <file> [args...] | zepa build <file.zp> [--emit-c <out.c>] [-o <exe>] [--cc <compiler>] [--emit-only] | zepa check <file.zp> | zepa fmt [--check] <file.zp> | zepa lint <file.zp> | zepa test <file_test.zp|dir>... | zepa doctor | zepa --help | zepa --version"

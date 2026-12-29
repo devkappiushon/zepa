@@ -1,10 +1,10 @@
 # Zepa လက်ရှိအခြေအနေ
 
 **အခြေအနေ label:** active
-**နောက်ဆုံး release:** [v2.13.0](https://github.com/hidecard/zepa/releases/tag/v2.13.0) (2026-12-26 publish, tag master `f18556d`; CI #1285 15 pass / 0 fail / macOS runner cancelled ၁ / B4 skipped ၂ — full green မဟုတ်; ယခင် [v2.12.0](https://github.com/hidecard/zepa/releases/tag/v2.12.0) သည် Zepa အမည်ဖြင့် ပထမဆုံး release ဖြစ်သည် (`zepa` binary; အဟောင်း `zap.toml`/`ZAP_*` fallback)။ B4 acceptance-contract certification ကို Zepa အမည်ဖြင့် 2026-12-25 ပြန်ရပြီး (full-evidence CI #1231, 20/20, master `32e80f9`)။ Shipped CLI သည် Rust reference ဖြစ်သည် (`self_hosted=false`)။ ယခင် v2.11.19 သည် Zap အမည်ဖြင့် (2026-12-20; macOS x64 archive မပါ)။
-**လက်ရှိ release line:** v2.13.0
+**နောက်ဆုံး release:** [v2.13.0](https://github.com/hidecard/zepa/releases/tag/v2.13.0) (2026-12-26 publish ပြီး)။ **v2.14.0 ကို 2027-01-01 အတွက် ပြင်ဆင်ပြီး** (bump အချိန်တွင် မတင်ရသေး): registry **package 79 ခု live** (signing ကျန်၊ checksum-only), M5 integration master ပေါ် ရောက်ပြီး (fixpoint local pass, seed2=seed3 byte-identical), H0 `web_serve` capability fix, compiler generic defaults; B4 **partial (Linux+Windows, CI #1380), macOS ကျန်သေး** — full 3-platform B4 မဟုတ်၊ full green မဟုတ်; macOS release asset ကျန်သေး။ Shipped CLI သည် Rust reference (`self_hosted=false`)။
+**လက်ရှိ release line:** v2.14.0
 **Bootstrap stage:** B4 certified (acceptance-contract scope; Rust က reference owner ဆက်ရှိ)
-**နောက်ဆုံး update:** 2026-12-26 (master `f18556d`, v2.13.0 ထွက်ပြီး; package registry live — test/json/log/sqlite/jwt 0.1.0 (v2.13.0 binary ဖြင့် သုံးနိုင်; env/datetime/csv/http/markdown ပြင်ပြီး registry push ကျန်); B4 ကို Zepa အမည်ဖြင့် 2026-12-25 ပြန်ရပြီး, full-evidence CI #1231 20/20 on `32e80f9`)
+**နောက်ဆုံး update:** 2026-12-29 (v2.14.0 bump ကို 2027-01-01 အတွက် ပြင်ဆင်ပြီး; registry **package 79 ခု live**, signing ကျန်/checksum-only; M5 integration master ပေါ် ရောက်ပြီး, fixpoint local pass seed2=seed3; B4 partial Linux+Windows CI #1380, macOS ကျန် — full green မဟုတ်; macOS asset ကျန်; `self_hosted=false`)
 
 > Zepa သည် Rust reference/native implementation ဖြစ်သည်။ `bootstrap/` အောက်ရှိ Zepa lexer၊ parser၊ type-checker နှင့် typed-IR အလုပ်များသည် provisional၊ corpus-limited ဖြစ်ဆဲဖြစ်သည်။ B4 အလုပ်များတွင် numeric/generic collection၊ string၊ option/error၊ locals၊ function frame နှင့် closure capture runtime/lowering slice များကို Zepa-owned အဖြစ် တိုးချဲ့ထားပါသည်။ `driver_compile_c_source()` လမ်းကြောင်းအသစ်သည် typed-IR promote၊ lower၊ validate နှင့် C emit ကို Zepa-owned backend ဖြင့် တိုက်ရိုက်လုပ်ဆောင်ပြီး သီးသန့် CI gate ပါဝင်လာပါသည်။ B4 ကို **acceptance-contract scope အတွင်း ယခင် certified** — re-earned under the Zepa name 2026-12-25 (full-evidence CI #1231, 20/20, master `32e80f9`) ရရှိခဲ့သည် (အောက်ပါ "B4 status" ကြည့်ပါ) — genuine seed evidence သည် Linux၊ Windows၊ macOS သုံးခုလုံးတွင် CI run [50457457324](https://github.com/hidecard/zepa/actions/runs/50457457324) ၌ အောင်မြင်ခဲ့သည်။ Full production compiler ownership သည် ထို scope အပြင် ဆက်လက်မပြီးသေးဘဲ Rust က reference owner ဆက်ရှိသည်။
 
@@ -14,7 +14,7 @@
   (repo [ZepaLang-Dev/zepa-packages](https://github.com/ZepaLang-Dev/zepa-packages)၊
   head `f0cc351`၊ Pages main/root၊ validate workflow #1 green; templates index
   တွင် `zepa new` template ၄ ခု `hello`/`cli`/`api`/`library` ပါသည်)။
-- **Official package ပထမဆုံး 0.1.0:** `test` (assertion helper + case runner)၊
+- **Registry ယခု package 79 ခု live** (2026-12-29; signing ကျန်, checksum-only)။ Official package ပထမဆုံး 0.1.0: `test` (assertion helper + case runner)၊
   `json` (safe decode, dotted path lookup, merge, pretty print)၊ `log` (leveled
   structured logging, text + JSON lines) — permission မရှိ၊ dependency မရှိ၊
   SHA-256 checksum ပါ `.pkg` artifact၊ `zepa >=2.12.0`။

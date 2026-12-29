@@ -6,7 +6,7 @@
 
 **English** · [မြန်မာ](README_MM.md) · [Documentation hub (EN)](docs/DOCUMENTATION_NAVIGATION_EN.md) · [Documentation hub (MM)](docs/DOCUMENTATION_NAVIGATION_MM.md) · [Language guide](docs/LEARN_ZEPA_EN.md) · [Roadmap](docs/ROADMAP.md) · [Contributors](docs/CONTRIBUTORS.md)
 
-> **Announcement:** [v2.13.0 release notes](https://github.com/hidecard/zepa/releases/tag/v2.13.0) · [Discussion #28](https://github.com/hidecard/zepa/discussions/28)
+> **Announcement:** [v2.14.0 release notes](https://github.com/hidecard/zepa/releases/tag/v2.14.0) · [Discussion #28](https://github.com/hidecard/zepa/discussions/28)
 
 Zepa is a readable, AI-native programming language with a standalone native CLI and runtime. It is designed so people and AI coding tools can read, write, check, format, and test the same `.zp` source with clear diagnostics.
 
@@ -31,40 +31,40 @@ Zepa was formerly named **Zap**. Source files still use the `.zp` extension, and
 
 | Item | Current value |
 | --- | --- |
-| Current release line | `v2.13.0` |
+| Current release line | `v2.14.0` |
 | Source files | `.zp` (commonly `main.zp`) |
 | Project files | `zepa.toml`, `zepa.lock` (legacy `zap.toml` / `zap.lock` still readable) |
 | Runtime | Standalone native CLI/runtime; no Python, Node.js, or Rust runtime is required to run Zepa programs |
-| Release platforms | Linux x86_64, Windows x86_64, macOS ARM64 |
-| Bootstrap stage | B4 full-evidence rerun pending on current master; previous certification does not cover current master; self_hosted=false |
+| Release platforms | Linux x86_64, Windows x86_64 (macOS ARM64 asset pending) |
+| Bootstrap stage | B4 partial (Linux+Windows, CI #1380), macOS pending — not full 3-platform B4 / not full green; self_hosted=false |
 | Reference implementation | Rust native CLI/runtime remains the owner of complete semantics (`self_hosted=false`) |
 | License | MIT |
 
-**Honest boundary:** B4 certification covers the acceptance contract — full Bootstrap Platform Equivalence on Linux, Windows, and macOS plus the cross-platform comparison. It does not mean the Zepa-written implementation owns all language semantics yet; the Rust reference implementation still does.
+**Honest boundary:** B4 evidence for this tree is partial (Linux+Windows, CI #1380; macOS pending) and covers the acceptance contract only. It does not mean the Zepa-written implementation owns all language semantics yet; the Rust reference implementation still does (`self_hosted=false`).
 
 Canonical status, kept in sync in English and Burmese: [docs/CURRENT_STATUS_EN.md](docs/CURRENT_STATUS_EN.md) · [docs/CURRENT_STATUS_MM.md](docs/CURRENT_STATUS_MM.md). Release history: [CHANGELOG.md](CHANGELOG.md).
 
 ## Install
 
-Download the archive for your operating system and CPU from the [v2.13.0 release](https://github.com/hidecard/zepa/releases/tag/v2.13.0), verify its SHA-256 checksum and detached signature against the release manifest, extract it, and put `zepa` on your `PATH`.
+Download the archive for your operating system and CPU from the [v2.14.0 release](https://github.com/hidecard/zepa/releases/tag/v2.14.0), verify its SHA-256 checksum and detached signature against the release manifest, extract it, and put `zepa` on your `PATH`.
 
 | Platform | Archive |
 | --- | --- |
-| Linux x86_64 | `zepa-2.13.0-linux-x86_64.tar.gz` |
-| macOS ARM64 | `zepa-2.13.0-macos-arm64.tar.gz` |
-| Windows x86_64 | `zepa-2.13.0-windows-x86_64.zip` |
+| Linux x86_64 | `zepa-2.14.0-linux-x86_64.tar.gz` |
+| macOS ARM64 | `zepa-2.14.0-macos-arm64.tar.gz` (pending — not yet downloadable; macOS asset pending, see release notes) |
+| Windows x86_64 | `zepa-2.14.0-windows-x86_64.zip` |
 
 There is no macOS x86_64 (Intel) archive in this release; Intel Mac users can build from source. Keep the install in a user-owned directory — no administrator rights are needed.
 
 ```bash
 # Linux
-tar -xzf zepa-2.13.0-linux-x86_64.tar.gz
+tar -xzf zepa-2.14.0-linux-x86_64.tar.gz
 cd zepa
 bash install.sh
 zepa --version
 
 # macOS (ARM64)
-tar -xzf zepa-2.13.0-macos-arm64.tar.gz
+tar -xzf zepa-2.14.0-macos-arm64.tar.gz
 cd zepa
 chmod +x install.sh
 ./install.sh
@@ -72,7 +72,7 @@ zepa --version
 ```
 
 ```bat
-:: Windows (x86_64), after extracting zepa-2.13.0-windows-x86_64.zip
+:: Windows (x86_64), after extracting zepa-2.14.0-windows-x86_64.zip
 cd C:\Zepa
 install_windows.bat
 zepa.exe --version

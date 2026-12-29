@@ -1,13 +1,13 @@
 # Zepa Roadmap
 
 Honest status: v2.13.0 is the Latest published release (2026-12-26,
-master `f18556d`, 18 assets); registry index has 10 official packages
-live (0.1.0, signing pending) while Zepa Studio lists 19 catalog entries
-(not the installable count); shipped CLI is still the Rust reference
+master `f18556d`, 18 assets); registry index has 79 packages
+live (signing pending, checksum-only); v2.14.0 is prepared for 2027-01-01
+(B4 partial Linux+Windows, macOS pending; macOS asset pending); shipped CLI is still the Rust reference
 (`self_hosted=false`). Language first — compiler correctness before
 ecosystem features.
 
-B4 status (literal): B4 acceptance-contract certified; last full-evidence CI #1303 passed 20/20 on 2026-12-27 (pre-mega-9 master `6a471fa`); mega-9/mega-10 changes are NOT yet B4-verified (CI #1317 pending at last check); shipped CLI is the Rust reference (`self_hosted=false`).
+B4 status (literal): partial — CI #1380 Linux+Windows only, macOS pending (not full 3-platform B4, not full green); last full-evidence CI #1303 passed 20/20 on 2026-12-27 (pre-mega-9 master `6a471fa`) and does not certify this tree; shipped CLI is the Rust reference (`self_hosted=false`).
 
 B4: Linux, Windows, and macOS evidence complete
 

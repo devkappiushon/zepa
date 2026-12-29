@@ -6,6 +6,16 @@ Zepa ၏ version အလိုက် ပြောင်းလဲမှုမျ�
 
 ## [Unreleased]
 
+## [2.14.0] - 2027-01-01
+
+### Release အကျဉ်းချုပ်
+- Registry: **package 79 ခု live** (signing ကျန်, checksum-only); signature policy, index cache နှင့် `zepa registry cache verify` — `docs/RELEASE_2.14.0_MM.md` ကြည့်ပါ။
+- M5 self-hosting integration master ပေါ် ရောက်ပြီး (dynamic runtime, `list_dir` manifest 63, seed, lowering manifest 77); integration fixpoint local pass, seed2=seed3 byte-identical။ ထုတ်ဝေသော CLI သည် Rust reference ပင်; CI/B4 အထောက်အထားနှင့် docs flip မရှိမချင်း `self_hosted=false`။
+- H0 `web_serve` capability fix; compiler generic default type argument များ။
+- B4 အထောက်အထား **partial (Linux+Windows, CI #1380); macOS ကျန်သေး** — full 3-platform B4 မဟုတ်, full green မဟုတ်။ macOS arm64 release asset ကျန်သေးပြီး download လုပ်၍ မရသေးပါ။
+- VS Code extension သည် Marketplace တွင် **v0.3.0** ပင် (version သီးခြား; version validator က extension ၏ ကိုယ်ပိုင် version ကို စစ်သည်)။
+- မှတ်ချက်: အောက်ပါ M5 slice entry များသည် M5 integration မရောက်မီက ဖြစ်ပြီး "M5 self-build BLOCKED" စာသားကို အထက်ပါ landing + local fixpoint pass က အစားထိုးသည်; `self_hosted=false` ကတော့ ဆက်ရှိနေသည်။
+
 ### Self-hosting M5 list_dir slice (local)
 - `list_dir(path)` sorted directory entry names ကို Rust host (capability-gated, workspace-confined, cap 4096), seed VM (failure တွင် error value `list_dir_failed`), C backend နှစ်ခုလုံး (builtin manifest parity 63, exec slice 62 အပေါ်တွင်; owned cap 64) တွင် ထည့်ပြီး seed `test <dir>` က `*_test.zp` များကို discover လုပ်နိုင်ပြီ။ Gate `scripts/bootstrap/verify_b4_c_backend_list_dir.sh`။ M5 self-build BLOCKED ဆက် (owned C runtime capacity, stage2/stage3 evidence)၊ `self_hosted=false`။
 

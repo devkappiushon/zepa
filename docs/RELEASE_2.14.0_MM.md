@@ -1,83 +1,98 @@
 # Zepa v2.14.0 — release notes
 
-<!-- DRAFT mega-12 local pre-do: version v2.14.0 pending Smith decision; fill brackets from tagged-tree evidence, remove this comment at landing. -->
+<!-- 2027-01-01 release အတွက် 2026-12-29 ပြင်ဆင်ပြီး။ မတင်မီ bump head
+     CI verdict နှင့် asset အရေအတွက် အတိအကျကို verified အထောက်အထားမှ
+     ဖြည့်ပြီး ဤ comment ကို ဖျက်ပါ။ -->
+
+v2.13.0 နောက်ပိုင်း language၊ registry၊ editor နှင့် self-hosting
+တိုးတက်မှု။ ရည်မှန်းရက်: 2027-01-01 သောကြာနေ့။
 
 ## အဓိကအချက်များ
 
-- **Registry signature policy + index cache + cache verify။**
-  `zepa search`/`info`၊ `add`၊ `publish --dry-run` နှင့် dependency
-  resolution တို့သည် index ကို policy တစ်ခုတည်းဖြင့် load လုပ်သည်:
-  sibling `index.json.asc` ရှိလျှင် fetch; မရှိလျှင် warning ဖြင့်
-  checksum-only ဆက်; malformed ဖြစ်လျှင် fail closed;
-  `--require-signature` / `ZEPA_REGISTRY_REQUIRE_SIGNATURE=1` တွင်
-  signature မရှိ/verify မရလျှင် fail closed;
-  `ZEPA_REGISTRY_SIGNING_FINGERPRINT` ဖြင့် 40-hex fingerprint pin
-  လုပ်နိုင်သည်။ Search/info index cache (TTL default 1h;
-  `--offline`/`--refresh`; stale fallback warning နှင့်; resolution
-  က cache မသုံးပါ)။ Armor parsing တင်းကြပ်ပြီး cached `.asc` ကို
-  SHA-256 ဖြင့် cache metadata နှင့် ချည်ထားသည်။ အသစ်:
+- **Registry: package 79 ခု live** —
+  https://zepalang-dev.github.io/zepa-packages/index.json
+  (release နေ့တွင် count live ပြန်စစ်ပါ)။ Signature policy + index
+  cache + cache verify: `zepa search`/`info`၊ `add`၊
+  `publish --dry-run` နှင့် dependency resolution တို့သည် index ကို
+  policy တစ်ခုတည်းဖြင့် load လုပ်သည် — `index.json.asc` ရှိလျှင်
+  fetch; မရှိလျှင် warning ဖြင့် checksum-only ဆက်; malformed
+  ဖြစ်လျှင် fail closed; `--require-signature` /
+  `ZEPA_REGISTRY_REQUIRE_SIGNATURE=1` တွင် signature မရှိ/verify
+  မရလျှင် fail closed; `ZEPA_REGISTRY_SIGNING_FINGERPRINT` ဖြင့်
+  40-hex fingerprint pin လုပ်နိုင်သည်။ Search/info index cache
+  (TTL default 1h; `--offline`/`--refresh`; stale fallback warning
+  နှင့်; resolution က cache မသုံးပါ)။ အသစ်
   `zepa registry cache verify [--json]` — cached artifact တိုင်းကို
   ပြန် hash လုပ်ပြီး ပျက်စီးမှုရှိလျှင် non-zero exit။
-- **Registry: package 10 ခု live** —
-  https://zepalang-dev.github.io/zepa-packages/index.json
-  (`test`, `json`, `log`, `sqlite`, `jwt`, `csv`, `http`, `math`,
-  `time`, `validation`, အားလုံး 0.1.0; `sqlite`/`jwt` က
-  `zepa >=2.13.0` လိုသည်) [release နေ့တွင် live ပြန်စစ်ပါ]။
+- **M5 self-hosting integration master ပေါ် ရောက်ပြီး။** M5 dynamic
+  runtime၊ `list_dir` (builtin manifest 63)၊ seed နှင့် lowering
+  (manifest 77) တို့သည် compiler-finish batch နှင့်အတူ ရောက်ပြီး။
+  Integration fixpoint local pass: seed2 နှင့် seed3 output
+  byte-identical ဖြစ်သည်။ ဤသည်မှာ seed parity တိုးတက်မှုသာ
+  ဖြစ်ပြီး self-hosting မဟုတ်သေးပါ: ထုတ်ဝေသော CLI သည် Rust
+  reference ပင် ဖြစ်ပြီး CI/B4 အထောက်အထားနှင့် docs flip မရှိမချင်း
+  `self_hosted=false` ဖြစ်သည်။
+- **H0 `web_serve` capability fix။** Web-serving host capability
+  gate ကို landing batch ထဲတွင် ပြင်ပြီး ဖြစ်သဖြင့် `web_serve`
+  သည် အခြား host capability များနှင့် policy တူညီစွာ လိုက်နာသည်။
+- **Compiler generic defaults။** Generic type parameter များတွင်
+  default type argument ထည့်နိုင်ပြီ။
 - **Static checking ပိုထက်။** `zepa check` operand diagnostics
-  (`1 + "a"`၊ `not 1` တို့ type error; unknown/generic ကို မဖမ်းပါ)၊
-  method/field/nominal inference၊ text ordering parity။
-- **Parser/diagnostics parity ပိတ်ပြီး။** Diagnostics/span fixture
-  census Rust == Python **56/56**; owned parser string-aware
-  splitter များ; `await`/`not` precedence နှင့် left associativity;
+  (`1 + "a"`၊ `not 1` တို့ type error; unknown/generic ကို
+  မဖမ်းပါ)၊ method/field/nominal inference၊ text ordering parity။
+- **Parser/diagnostics parity။** Diagnostics/span fixture census
+  Rust == Python 56/56; owned parser string-aware splitter များ;
+  `await`/`not` precedence နှင့် left associativity;
   function-prefix parity; `while`/`else` parity။
 - **Editor/LSP။** References၊ prepareRename၊ documentHighlight
-  (file-local); VS Code provider များ; `zepa test --json`။
-  [VS Code Marketplace အခြေအနေ အတိအကျ ရေးပါ — မတင်ရသေးလျှင်
-  တင်ပြီးဟု မဆိုရ။]
-- **Self-hosting အဆင့်များ (seed parity၊ self-hosted မဟုတ်သေး)။**
-  Seed CLI M1–M4 [tagged tree တွင် သက်သေပြပြီး form အတိအကျ;
-  M5 က mega-10 တွင် BLOCKED — ရပြီဟု မဆိုရ]၊ seed VM/C parity gate
-  များ၊ opcode manifest 77။
-- **Quality/security။** Native runtime တွင်
-  `#![forbid(unsafe_code)]`; RustSec audit lockfile သုံးခုလုံး
-  (native/host/WASM); benchmark provenance `git_dirty`; fuzz seed
-  corpus 9→15။ libFuzzer ကို CI တွင် **မပြေးသေး** —
-  continuous-fuzzing ဟု မဆိုရ။
-- **Examples + Studio။** Runnable example အသစ် ဆယ်ခု
-  [release binary ဖြင့် ပြန်စစ်ပါ]; Studio WASM sync
-  [version/test အတိအကျ; Studio တွင် package 19 ပြပြီး registry
-  live က 10 — နှစ်ခုကို မရောရ၊ အဓိပ္ပာယ်ခွဲရေးပါ]။
+  (file-local); `zepa test --json` (schema `zepa.test` v1)။ VS Code
+  extension သည် Marketplace တွင် **v0.3.0** ဖြစ်ပြီး language
+  နှင့် version သီးခြားဖြစ်သည် — "extension 2.14.0" မရှိပါ။
+- **Quality/security။** Native runtime + binary တွင်
+  `#![forbid(unsafe_code)]`; RustSec audit lockfile သုံးခုလုံး;
+  benchmark provenance `git_dirty`; fuzz seed corpus 9→15။
+  libFuzzer ကို CI တွင် မပြေးသေး — continuous-fuzzing ဟု မဆိုရ။
 
-## B4 အခြေအနေ — အတိအကျ ဖတ်ပါ
+## B4 အခြေအနေ — partial၊ အတိအကျ ဖတ်ပါ
 
-B4 acceptance-contract certification ကို နောက်ဆုံး ပြန်ရရှိသည်မှာ
-full-evidence CI **#1303 (20/20)၊ pre-mega-9 master တွင်** ဖြစ်သည်။
-Mega-9/10/11 က parser/VM/C-backend surface များ ပြောင်းထားသဖြင့်
-#1303 သည် ဤ release ကို **မလွှမ်းခြုံပါ**။ Tagged tree တွင်
-full-evidence အသစ် 20/20 အောင်မှသာ B4 ဟု ဆိုနိုင်သည်:
-[run `#____`၊ verdict `____`]။ Fast CI တစ်ခုတည်းသည် B4
-အထောက်အထား မဟုတ်ပါ; cancelled/skipped ≠ passed။ မအောင်သေးလျှင်
-"B4 re-certification ကျန်သေးသည်; နောက်ဆုံး 20/20 က #1303
-(pre-mega-9)" ဟု ရေးပါ။
+ဤ tree အတွက် B4 အထောက်အထားသည် **partial** ဖြစ်သည်: CI
+**#1380** သည် **Linux + Windows** ကို လွှမ်းခြုံပြီး **macOS leg
+ကျန်သေးသည်** (runner budget မရှိသဖြင့် mac ကို ဆုံးဖြတ်ချက်ဖြင့်
+ချန်ထားခြင်းဖြစ်ပြီး အောင်မြင်ခြင်း မဟုတ်ပါ)။ ဤသည်မှာ full
+3-platform B4 မဟုတ်သကဲ့သို့ "full green" လည်း မဟုတ်ပါ။
+နောက်ဆုံး full 20/20 သည် #1303 (pre-mega-9 master) ဖြစ်ပြီး ဤ
+release ကို မလွှမ်းခြုံပါ။ Cancelled/skipped ≠ passed။ macOS
+အထောက်အထား ဤ tree တွင် ပြေးပြီး အောင်မြင်မှသာ full B4
+ပြန်ရမည်။
+
+## Download — macOS ကျန်သေး
+
+Linux x86_64 နှင့် Windows x86_64 archive များသည် ဤ release ၏
+download များဖြစ်ပြီး SHA-256 checksum ပါသည်။ **macOS arm64
+archive (`zepa-2.14.0-macos-arm64.tar.gz`) ကျန်သေးပြီး** download
+လုပ်၍ မရသေးပါ; README တွင် release line အတွက် အမည်ကို pending
+မှတ်ချက်နှင့်တကွ ဖော်ပြထားသည်။ mac asset မရှိခြင်းသည် link
+ပျက်ခြင်း မဟုတ်ပါ — မတည်ဆောက်ရသေးခြင်း ဖြစ်သည်။
 
 ## ရိုးသားသော နယ်နိမိတ်များ
 
 - ထုတ်ဝေသော CLI သည် **Rust reference**; `self_hosted=false`။
-  Zepa က သူ့ကိုယ်သူ မတည်ဆောက်နိုင်သေးပါ။
+  M5 integration fixpoint local pass (seed2=seed3 byte-identical)
+  ဖြစ်သော်လည်း Zepa က သူ့ကိုယ်သူ မတည်ဆောက်နိုင်သေးပါ။
 - **Registry signing ကျန်သေးသည်။** Live index checksum-only;
-  `index.json.asc` မတင်ရသေး၊ fingerprint binary ထဲ မပါသေး၊
-  OpenPGP verifier မပါသဖြင့် signature ရှိလျှင်ပင် `unverified`
-  သာ ပြပြီး `verified` ဟု ဘယ်တော့မှ မဆိုပါ။
-- Clean-machine verification: [platform ပြီးပြီး/ကျန် အတိအကျ;
-  `CLEAN_MACHINE.md` ကြည့်ပါ]။
-- Residual များ: [tagged tree မှ ပြင်ပါ]။
+  `index.json.asc` မတင်ရသေး၊ OpenPGP verifier မပါသဖြင့်
+  signature ရှိလျှင်ပင် `unverified` သာ ပြပြီး `verified` ဟု
+  ဘယ်တော့မှ မဆိုပါ။ `--require-signature` သည် maintainer
+  signing + verifier မရောက်မချင်း fail closed ဖြစ်သည်။
+- Clean-machine verification သည် Linux နှင့် Windows ကိုသာ
+  လွှမ်းခြုံသည်; macOS asset ကျန်နေစဉ် macOS ကို မစစ်ရသေးပါ။
 
 ## စစ်ဆေးရန်
 
 Platform archive + `.sha256` download လုပ်၊ checksum စစ်၊ extract
-ပြီး `zepa --version` run ပါ (`2.14.0` မျှော်လင့်ပါ [သို့မဟုတ်
-Smith ၏ နောက်ဆုံးနံပါတ်])။ ပြီးလျှင် `zepa search json`၊
-project ထဲတွင် `zepa add json` / `zepa add sqlite` /
-`zepa add jwt` စမ်းပါ။ Unsigned index checksum-only warning
-ပြခြင်းသည် မျှော်လင့်ရသော အပြုအမူဖြစ်သည်။
-Docs: https://zepalang-dev.github.io/Zepa-Docs/ (Z/D အကြီး)။
+ပြီး `zepa --version` run ပါ (`2.14.0` မျှော်လင့်ပါ)။ ပြီးလျှင်
+`zepa search json`၊ `zepa info json`၊ project ထဲတွင်
+`zepa add json` / `zepa add sqlite` / `zepa add jwt` စမ်းပါ။
+Unsigned index checksum-only warning ပြခြင်းသည် မျှော်လင့်ရသော
+အပြုအမူဖြစ်သည်။ Docs:
+https://zepalang-dev.github.io/Zepa-Docs/ (Z/D အကြီး)။

@@ -1,10 +1,10 @@
 # Zepa Current Status
 
 **Status label:** active
-**Latest release:** [v2.13.0](https://github.com/hidecard/zepa/releases/tag/v2.13.0) (published 2026-12-26, tag on master `f18556d`; CI #1285 15 passed / 0 failed / 1 macOS-runner-cancelled / 2 B4 skipped — not full green; previous [v2.12.0](https://github.com/hidecard/zepa/releases/tag/v2.12.0) was the first Zepa-named release (`zepa` binary; legacy `zap.toml`/`ZAP_*` fallbacks). B4 acceptance-contract certification re-earned under the Zepa name 2026-12-25 (full-evidence CI #1231, 20/20 on master `32e80f9`). Shipped CLI is the Rust reference (`self_hosted=false`). Previous release v2.11.19 (Zap-named assets, 2026-12-20; no macOS x64 archive).
-**Current release line:** v2.13.0
+**Latest release:** [v2.13.0](https://github.com/hidecard/zepa/releases/tag/v2.13.0) (published 2026-12-26). **v2.14.0 prepared** for 2027-01-01 (not yet published at bump time): registry **79 packages live** (signing pending, checksum-only), M5 integration landed on master (fixpoint local pass, seed2=seed3 byte-identical), H0 `web_serve` capability fix, compiler generic defaults; B4 **partial (Linux+Windows, CI #1380), macOS pending** — not full 3-platform B4, not full green; macOS release asset pending. Shipped CLI is the Rust reference (`self_hosted=false`).
+**Current release line:** v2.14.0
 **Bootstrap stage:** B4 certified (acceptance-contract scope; re-earned under Zepa name, CI #1231 20/20; Rust remains reference owner)
-**Last updated:** 2026-12-26 (master `f18556d`, v2.13.0 released; package registry live with 10 official packages test/json/log/sqlite/jwt/csv/http/math/time/validation 0.1.0; mega-5 (next18 self-host publish examples) landed on master `c3faea6`, CI #1287 Rust job verified 412 tests passed (0 failed); B4 re-earned under Zepa name 2026-12-25, full-evidence CI #1231 20/20 on `32e80f9`; genuine Zap-era evidence: CI run 50457457324)
+**Last updated:** 2026-12-29 (v2.14.0 bump prepared for 2027-01-01; registry **79 packages live**, signing pending/checksum-only; M5 integration landed on master, fixpoint local pass seed2=seed3; B4 partial Linux+Windows CI #1380, macOS pending — not full green; macOS asset pending; `self_hosted=false`)
 **Roadmap phase:** Phase 0 — self-hosting and B4 certification; later AI-native phases remain planned and are not represented as completed product capability.
 
 > Zepa is a Rust reference/native implementation. The Zepa lexer, parser, type-checker, and typed-IR work under `bootstrap/` remains provisional and corpus-limited. Recent B4 work has migrated bounded Zepa-owned runtime/lowering slices for numeric and generic collections, strings, options/errors, locals, function frames, and closure captures. A new `driver_compile_c_source()` path now promotes, lowers, validates, and emits C through the Zepa-owned backend, with a dedicated CI gate. B4 was **certified within its acceptance-contract scope** (see "B4 status" below): first earned under the former Zap name in CI run [50457457324](https://github.com/hidecard/zepa/actions/runs/50457457324), re-earned under the Zepa name in full-evidence CI #1231 (20/20, master `32e80f9`, 2026-12-25) with genuine seed evidence on Linux, Windows, and macOS. Full production compiler ownership beyond that scope remains incomplete and Rust remains reference owner.
@@ -15,9 +15,9 @@ The attached AI-native roadmap is adopted as the repository-level sequence: Phas
 
 - **Registry live:** static index at [https://zepalang-dev.github.io/zepa-packages/index.json](https://zepalang-dev.github.io/zepa-packages/index.json)
   (repo [ZepaLang-Dev/zepa-packages](https://github.com/ZepaLang-Dev/zepa-packages),
-  head `f0cc351`, Pages main/root, validate workflow #14 green on the 10-package index; templates index
+  Pages main/root (index since grown to 79 packages; re-verify live count on release day); templates index
   lists the four bundled `zepa new` templates `hello`/`cli`/`api`/`library`).
-- **10 official live packages 0.1.0:** `test` (assertion helpers + case runner),
+- **Registry now 79 packages live** (2026-12-29; signing pending, checksum-only). The first 10 official packages 0.1.0 were: `test` (assertion helpers + case runner),
   `json` (safe decode, dotted path lookup, merge, pretty print), `log` (leveled
   structured logging), `sqlite`, `jwt`, `csv`, `http`, `math`, `time`, `validation` — declared permissions,
   SHA-256-checksummed `.pkg` artifacts, `zepa >=2.12.0`.

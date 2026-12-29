@@ -29,11 +29,11 @@ Zepa ကို ယခင်က **Zap** ဟု ခေါ်ခဲ့သည်။ 
 
 | Item | Current value |
 | --- | --- |
-| လက်ရှိ release line | `v2.13.0` |
+| လက်ရှိ release line | `v2.14.0` |
 | Source files | `.zp` (အများအားဖြင့် `main.zp`) |
 | Project files | `zepa.toml`, `zepa.lock` (legacy `zap.toml` / `zap.lock` ဆက်ဖတ်နိုင်သည်) |
 | Runtime | Standalone native CLI/runtime; Zepa programs များ run ရန် Python, Node.js, Rust runtime မလိုပါ |
-| Release platforms | Linux x86_64, Windows x86_64, macOS ARM64 |
+| Release platforms | Linux x86_64, Windows x86_64 (macOS ARM64 asset pending — ကျန်သေး) |
 | Bootstrap အတင့် | B4 full-evidence rerun pending on current master; self_hosted=false |
 | Reference implementation | Rust native CLI/runtime သည် complete semantics ၏ owner အဖြစ် ဆက်ရှိနေသည် (`self_hosted=false`) |
 | License | MIT |
@@ -44,25 +44,25 @@ English နှင့် မြန်မာ နှစ်ဘာသာလုံး 
 
 ## Install
 
-သင့် operating system နှင့် CPU အတွက် archive ကို [v2.13.0 release](https://github.com/hidecard/zepa/releases/tag/v2.13.0) မှ download လုပ်ပြီး SHA-256 checksum နှင့် detached signature ကို release manifest နှင့် တိုက်စစ်၊ extract လုပ်၊ `zepa` ကို `PATH` ပေါ်တင်ပါ။
+သင့် operating system နှင့် CPU အတွက် archive ကို [v2.14.0 release](https://github.com/hidecard/zepa/releases/tag/v2.14.0) မှ download လုပ်ပြီး SHA-256 checksum နှင့် detached signature ကို release manifest နှင့် တိုက်စစ်၊ extract လုပ်၊ `zepa` ကို `PATH` ပေါ်တင်ပါ။
 
 | Platform | Archive |
 | --- | --- |
-| Linux x86_64 | `zepa-2.13.0-linux-x86_64.tar.gz` |
-| macOS ARM64 | `zepa-2.13.0-macos-arm64.tar.gz` |
-| Windows x86_64 | `zepa-2.13.0-windows-x86_64.zip` |
+| Linux x86_64 | `zepa-2.14.0-linux-x86_64.tar.gz` |
+| macOS ARM64 | `zepa-2.14.0-macos-arm64.tar.gz` (pending — download လုပ်၍ မရသေးပါ; macOS asset ကျန်သေး) |
+| Windows x86_64 | `zepa-2.14.0-windows-x86_64.zip` |
 
 ဤ release တွင် macOS x86_64 (Intel) archive မပါပါ။ Intel Mac အသုံးပြုသူများ source မှ build လုပ်နိုင်သည်။ Install ကို user-owned directory တွင်ထားပါ — administrator rights မလိုပါ။
 
 ```bash
 # Linux
-tar -xzf zepa-2.13.0-linux-x86_64.tar.gz
+tar -xzf zepa-2.14.0-linux-x86_64.tar.gz
 cd zepa
 bash install.sh
 zepa --version
 
 # macOS (ARM64)
-tar -xzf zepa-2.13.0-macos-arm64.tar.gz
+tar -xzf zepa-2.14.0-macos-arm64.tar.gz
 cd zepa
 chmod +x install.sh
 ./install.sh
@@ -70,7 +70,7 @@ zepa --version
 ```
 
 ```bat
-:: Windows (x86_64), zepa-2.13.0-windows-x86_64.zip ကို extract လုပ်ပြီးနောက်
+:: Windows (x86_64), zepa-2.14.0-windows-x86_64.zip ကို extract လုပ်ပြီးနောက်
 cd C:\Zepa
 install_windows.bat
 zepa.exe --version
