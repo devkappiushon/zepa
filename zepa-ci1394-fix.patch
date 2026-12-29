@@ -1,0 +1,68 @@
+diff --git a/scripts/test_vscode_extension.sh b/scripts/test_vscode_extension.sh
+index 6d0a1542..659b5f34 100755
+--- a/scripts/test_vscode_extension.sh
++++ b/scripts/test_vscode_extension.sh
+@@ -4,7 +4,9 @@ set -euo pipefail
+ ROOT_DIR="$(git rev-parse --show-toplevel)"
+ EXTENSION_DIR="$ROOT_DIR/vscode-extension"
+ DIST_DIR="$EXTENSION_DIR/dist"
+-EXPECTED_VERSION="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)"[[:space:]]*$/\1/p' "$ROOT_DIR/native/Cargo.toml" | head -n 1)"
++# Extension versions separately from the language (Marketplace v0.3.0);
++# the .vsix name carries the manifest version, not the Cargo version.
++EXPECTED_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$EXTENSION_DIR/package.json" | head -n 1)"
+ 
+ cd "$ROOT_DIR"
+ trap 'rm -rf "$DIST_DIR"' EXIT
+diff --git a/scripts/validate_vscode_assets.py b/scripts/validate_vscode_assets.py
+index 82f95f5d..76127924 100755
+--- a/scripts/validate_vscode_assets.py
++++ b/scripts/validate_vscode_assets.py
+@@ -61,19 +61,22 @@ def main() -> None:
+         if "lineComment" not in configuration.get("comments", {}):
+             fail(f"{label} language configuration is missing the # line comment")
+ 
+-    cargo = CARGO_PATH.read_text(encoding="utf-8")
+-    version_match = re.search(r'^version\s*=\s*"([^"]+)"\s*$', cargo, re.MULTILINE)
+-    if not version_match:
+-        fail("Cargo version is missing")
+-    version = version_match.group(1)
++    # The VS Code extension versions separately from the language
++    # (Marketplace v0.3.0); assert its own version in both manifests,
++    # never the native Cargo version. Keep in sync with
++    # scripts/validate_release_version.sh.
++    extension_version = "0.3.0"
+     for label, manifest in (
+         ("editors/vscode", editor_manifest),
+         ("vscode-extension", distribution_manifest),
+     ):
+         if manifest.get("name") != "zepa-language-support":
+             fail(f"{label} package name must be zepa-language-support")
+-        if manifest.get("version") != version:
+-            fail(f"{label} manifest version does not match native Cargo version")
++        if manifest.get("version") != extension_version:
++            fail(
++                f"{label} manifest version must be {extension_version} "
++                "(extension versions separately from the language)"
++            )
+ 
+     if distribution_manifest.get("publisher") != "ArkarYan":
+         fail("canonical vscode-extension publisher must remain ArkarYan")
+diff --git a/vscode-extension/scripts/test-extension.js b/vscode-extension/scripts/test-extension.js
+index 69ad8955..617c0f73 100644
+--- a/vscode-extension/scripts/test-extension.js
++++ b/vscode-extension/scripts/test-extension.js
+@@ -22,10 +22,10 @@ for (const relative of ['package.json', 'language-configuration.json', 'syntaxes
+ }
+ const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+ const grammar = JSON.parse(fs.readFileSync(path.join(root, 'syntaxes/zepa.tmLanguage.json'), 'utf8'));
+-const cargo = fs.readFileSync(path.join(repositoryRoot, 'native', 'Cargo.toml'), 'utf8');
+-const versionMatch = cargo.match(/^version\s*=\s*"([^"]+)"\s*$/m);
+-if (!versionMatch || manifest.version !== versionMatch[1]) {
+-  throw new Error('canonical extension version does not match native Cargo version');
++// The extension versions separately from the language (Marketplace
++// v0.3.0); assert its own version, never the native Cargo version.
++if (manifest.version !== '0.3.0') {
++  throw new Error('canonical extension version must be 0.3.0 (versions separately from the language)');
+ }
+ if (manifest.name !== 'zepa-language-support' || manifest.publisher !== 'ArkarYan' || manifest.main !== 'extension.js') {
+   throw new Error('canonical extension package metadata is incomplete');
