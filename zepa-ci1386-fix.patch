@@ -1,0 +1,26 @@
+diff --git a/bootstrap/b4/c_backend.zp b/bootstrap/b4/c_backend.zp
+index 1403cd9d..d539c174 100644
+--- a/bootstrap/b4/c_backend.zp
++++ b/bootstrap/b4/c_backend.zp
+@@ -830,7 +830,7 @@ export fn c_backend_emit_list_dir_header():
+ export fn c_backend_emit_process_header():
+     let lines = []
+     lines = append(lines, "/* process_run (M5 exec slice): direct exec, NO shell, mirroring the")
+-    lines = append(lines, "   Rust reference evaluator (native/src/evaluator.rs process_run):")
++    lines = append(lines, "   reference evaluator process_run semantics:")
+     lines = append(lines, "   capability-gated by ZEPA_UNTRUSTED=1 (legacy ZAP_UNTRUSTED=1),")
+     lines = append(lines, "   stdin from the null device, stdout/stderr captured separately,")
+     lines = append(lines, "   deadline with process-group/tree kill (default 10000 ms;")
+diff --git a/host/zepa-bootstrap/c_backend.py b/host/zepa-bootstrap/c_backend.py
+index 9f6e9a5d..1bf6b33b 100644
+--- a/host/zepa-bootstrap/c_backend.py
++++ b/host/zepa-bootstrap/c_backend.py
+@@ -475,7 +475,7 @@ def _emit_list_dir_runtime(lines):
+ def _emit_process_runtime(lines):
+     """Append the process_run runtime (only for process_run programs)."""
+     lines.append("/* process_run (M5 exec slice): direct exec, NO shell, mirroring the")
+-    lines.append("   Rust reference evaluator (native/src/evaluator.rs process_run):")
++    lines.append("   reference evaluator process_run semantics:")
+     lines.append("   capability-gated by ZEPA_UNTRUSTED=1 (legacy ZAP_UNTRUSTED=1),")
+     lines.append("   stdin from the null device, stdout/stderr captured separately,")
+     lines.append("   deadline with process-group/tree kill (default 10000 ms;")
