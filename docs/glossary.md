@@ -75,7 +75,7 @@ A value that is either present, `some(value)`, or missing, `option_none()`. Use 
 
 ## Package
 
-Zepa code that is published with a name and a version so other projects can use it. `zepa add <package>` adds one to your project. [More](PACKAGE_EN.md)
+Zepa code that is published with a name and a version so other projects can use it. `zepa add <name> <version>` adds one to your project, for example `zepa add json-tools 1.2`. [More](PACKAGE_EN.md)
 
 ## Registry
 
