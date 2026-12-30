@@ -1,8 +1,14 @@
 # Handler-form HTTP server hello.
 #
+#   zepa run examples/http_serve_hello.zp
+#       Calls the handler directly with request maps and prints each
+#       response (status / content_type / body). No socket is opened,
+#       so the example always terminates (the legacy-parity inventory
+#       runs every example and must not block on a server).
+#
 #   ZEPA_HELLO_PORT=8000 zepa run examples/http_serve_hello.zp
-#       Serves on 127.0.0.1:8000 with http_serve (development server,
-#       loopback, sequential, no TLS). Stop with Ctrl-C, or set
+#       Also serves on 127.0.0.1:8000 with http_serve (development
+#       server, loopback, sequential, no TLS). Stop with Ctrl-C, or set
 #       ZEPA_HELLO_MAX_REQUESTS to exit after N requests.
 #
 #   curl -i http://127.0.0.1:8000/
@@ -22,8 +28,36 @@ fn app(request):
         return {"status": 200, "body": request["body"], "content_type": "text/plain"}
     return {"status": 404, "body": "not found", "content_type": "text/plain"}
 
-let port = from_json(env_get("ZEPA_HELLO_PORT", "8000"))
-let max_requests = from_json(env_get("ZEPA_HELLO_MAX_REQUESTS", "0"))
-let result = http_serve(port, app, max_requests)
-say "served=" + str(result["served"])
-say "reason=" + result["shutdown_reason"]
+fn fake_request(method, path, query_params, body):
+    return {"method": method, "path": path, "query": "", "query_params": query_params, "headers": {}, "body": body, "request_id": "local-test", "remote_addr": "127.0.0.1"}
+
+fn show(label, response):
+    say label + " -> " + str(response["status"]) + " " + response["content_type"]
+    say "  " + response["body"]
+
+# Handler-level checks: the same function the server calls.
+let home = app(fake_request("GET", "/", {}, ""))
+let query = app(fake_request("GET", "/query", {"name": "smith"}, ""))
+let echo = app(fake_request("POST", "/echo", {}, "a=1"))
+let missing = app(fake_request("GET", "/missing", {}, ""))
+assert(home["status"] == 200, "GET / returns 200")
+assert(home["body"] == "hello zepa", "GET / body")
+assert(query["status"] == 200, "GET /query returns 200")
+assert(query["body"] == "smith", "GET /query name")
+assert(echo["status"] == 200, "POST /echo returns 200")
+assert(echo["body"] == "a=1", "POST /echo body")
+assert(missing["status"] == 404, "GET /missing returns 404")
+show("GET /", home)
+show("GET /query?name=smith", query)
+show("POST /echo", echo)
+show("GET /missing", missing)
+
+let port = env_get("ZEPA_HELLO_PORT", "")
+if port == "":
+    say "handler checks passed; set ZEPA_HELLO_PORT to serve over HTTP"
+else:
+    say "serving on http://127.0.0.1:" + port
+    let max_requests = from_json(env_get("ZEPA_HELLO_MAX_REQUESTS", "0"))
+    let result = http_serve(from_json(port), app, max_requests)
+    say "served=" + str(result["served"])
+    say "reason=" + result["shutdown_reason"]
