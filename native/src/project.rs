@@ -3952,7 +3952,14 @@ pub(crate) const PUBLISH_CAPABILITY_BUILTINS: &[(&str, &[&str])] = &[
     ),
     (
         "network",
-        &["http_get", "http_request", "http_serve_once", "web_serve"],
+        &[
+            "http_get",
+            "http_request",
+            "http_serve_once",
+            "web_serve",
+            "http_serve",
+            "http_serve_options",
+        ],
     ),
     (
         "filesystem:read",

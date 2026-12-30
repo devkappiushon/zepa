@@ -14,7 +14,7 @@ runtime က default အားဖြင့် ပိတ်ထားသည်:
 | environment access | `env_get` | `environment access is disabled in untrusted mode…` |
 | stdio access | `stdin_read_line`, `stdin_read_exact`, `stdout_write`, `stdout_flush` | `stdio access is disabled in untrusted mode…` |
 | process execution | `process_run` | `process execution is disabled in untrusted mode…` |
-| network access | `http_get`, `http_request`, `http_serve_once`, `web_serve` | `network access is disabled in untrusted mode…` |
+| network access | `http_get`, `http_request`, `http_serve_once`, `web_serve`, `http_serve`, `http_serve_options` | `network access is disabled in untrusted mode…` |
 | local registry source | install မှာ `file://` index | `local registry sources are disabled in untrusted mode…` |
 
 Pure computation (arithmetic, collections, JSON, sorting) က ဆက်သုံးလို့

@@ -480,6 +480,8 @@ pub(crate) const PUBLIC_BUILTINS: &[PublicBuiltin] = &[
     stable_builtin!("http_request", "network"),
     stable_builtin!("http_serve_once", "network"),
     stable_builtin!("web_serve", "network"),
+    stable_builtin!("http_serve", "network"),
+    stable_builtin!("http_serve_options", "network"),
     stable_builtin!("process_run", "process"),
 ];
 

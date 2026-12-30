@@ -1,0 +1,29 @@
+# Handler-form HTTP server hello.
+#
+#   ZEPA_HELLO_PORT=8000 zepa run examples/http_serve_hello.zp
+#       Serves on 127.0.0.1:8000 with http_serve (development server,
+#       loopback, sequential, no TLS). Stop with Ctrl-C, or set
+#       ZEPA_HELLO_MAX_REQUESTS to exit after N requests.
+#
+#   curl -i http://127.0.0.1:8000/
+#   curl -i "http://127.0.0.1:8000/query?name=smith"
+#   curl -i -X POST --data 'a=1' http://127.0.0.1:8000/echo
+#
+# The same handler shape plugs into the web package:
+#   fn app(request): return web_dispatch(routes, middleware, request)
+#   http_serve(8000, app)
+
+fn app(request):
+    if request["path"] == "/":
+        return {"status": 200, "body": "hello zepa", "content_type": "text/plain"}
+    if request["path"] == "/query":
+        return {"status": 200, "body": request["query_params"]["name"], "content_type": "text/plain"}
+    if request["path"] == "/echo" and request["method"] == "POST":
+        return {"status": 200, "body": request["body"], "content_type": "text/plain"}
+    return {"status": 404, "body": "not found", "content_type": "text/plain"}
+
+let port = from_json(env_get("ZEPA_HELLO_PORT", "8000"))
+let max_requests = from_json(env_get("ZEPA_HELLO_MAX_REQUESTS", "0"))
+let result = http_serve(port, app, max_requests)
+say "served=" + str(result["served"])
+say "reason=" + result["shutdown_reason"]

@@ -2186,38 +2186,67 @@ pub(crate) fn web_path_matches(pattern: &str, path: &str) -> Option<HashMap<Stri
     Some(params)
 }
 
+struct WebRequestParts {
+    method: String,
+    path: String,
+    query: String,
+    headers: HashMap<String, String>,
+    body: String,
+}
+
+enum WebParseError {
+    BadRequest,
+    TooLarge,
+}
+
+const MAX_HTTP_HEADER_COUNT: usize = 100;
+const MAX_HTTP_BODY_LIMIT_BYTES: usize = 8 * 1024 * 1024;
+const DEFAULT_HTTP_BODY_LIMIT_BYTES: usize = 1024 * 1024;
+
+/// Parse one HTTP request. Header block is capped at
+/// MAX_HTTP_REQUEST_BYTES (64 KiB) and at most MAX_HTTP_HEADER_COUNT
+/// headers; the body is capped at `body_limit_bytes`. Oversize maps
+/// to TooLarge so callers can answer 413; everything else malformed
+/// is BadRequest (400). Chunked/transfer-encoded bodies are rejected.
 fn web_parse_request(
     stream: &mut impl Read,
-) -> Result<(String, String, HashMap<String, String>, String), String> {
+    body_limit_bytes: usize,
+) -> Result<WebRequestParts, WebParseError> {
     let mut raw = Vec::new();
     let mut buffer = [0u8; 4096];
     let header_end = loop {
         let count = stream
             .read(&mut buffer)
-            .map_err(|error| format!("web_serve failed to read request: {error}"))?;
+            .map_err(|_| WebParseError::BadRequest)?;
         if count == 0 {
-            return Err("web_serve received an incomplete HTTP request".into());
+            return Err(WebParseError::BadRequest);
         }
         raw.extend_from_slice(&buffer[..count]);
-        if raw.len() > MAX_HTTP_REQUEST_BYTES {
-            return Err(format!(
-                "web_serve request exceeds the {MAX_HTTP_REQUEST_BYTES} byte limit"
-            ));
-        }
         if let Some(position) = raw.windows(4).position(|window| window == b"\r\n\r\n") {
+            if position + 4 > MAX_HTTP_REQUEST_BYTES {
+                return Err(WebParseError::TooLarge);
+            }
             break position + 4;
         }
+        if raw.len() > MAX_HTTP_REQUEST_BYTES {
+            return Err(WebParseError::TooLarge);
+        }
     };
-    let header_text = String::from_utf8(raw[..header_end].to_vec())
-        .map_err(|_| "web_serve request headers are not UTF-8".to_string())?;
+    let header_text =
+        String::from_utf8(raw[..header_end].to_vec()).map_err(|_| WebParseError::BadRequest)?;
     let mut lines = header_text.split("\r\n");
     let request_line = lines.next().unwrap_or("");
     let mut parts = request_line.split_whitespace();
     let method = parts.next().unwrap_or("");
     let target = parts.next().unwrap_or("");
     let version = parts.next().unwrap_or("");
-    if method.is_empty() || target.is_empty() || !matches!(version, "HTTP/1.0" | "HTTP/1.1") {
-        return Err("web_serve received a malformed HTTP request line".into());
+    if method.is_empty()
+        || target.is_empty()
+        || target.len() > 8192
+        || parts.next().is_some()
+        || !matches!(version, "HTTP/1.0" | "HTTP/1.1")
+    {
+        return Err(WebParseError::BadRequest);
     }
     let mut headers = HashMap::new();
     let mut content_length = 0usize;
@@ -2225,8 +2254,11 @@ fn web_parse_request(
         if line.is_empty() {
             continue;
         }
+        if headers.len() >= MAX_HTTP_HEADER_COUNT {
+            return Err(WebParseError::BadRequest);
+        }
         let Some((name, value)) = line.split_once(':') else {
-            return Err("web_serve received a malformed HTTP header".into());
+            return Err(WebParseError::BadRequest);
         };
         let name = name.trim().to_ascii_lowercase();
         let value = value.trim();
@@ -2234,26 +2266,18 @@ fn web_parse_request(
             || name
                 .bytes()
                 .any(|byte| !(byte.is_ascii_alphanumeric() || b"-".contains(&byte)))
+            || value.bytes().any(|byte| byte == b'\r' || byte == b'\n')
+            || headers.contains_key(&name)
+            || name == "transfer-encoding"
         {
-            return Err("web_serve received an invalid HTTP header name".into());
-        }
-        if value.bytes().any(|byte| byte == b'\r' || byte == b'\n') {
-            return Err("web_serve received an invalid HTTP header value".into());
-        }
-        if headers.contains_key(&name) {
-            return Err("web_serve received a duplicate HTTP header".into());
-        }
-        if name == "transfer-encoding" {
-            return Err("web_serve does not accept transfer-encoded request bodies".into());
+            return Err(WebParseError::BadRequest);
         }
         if name == "content-length" {
             content_length = value
                 .parse::<usize>()
-                .map_err(|_| "web_serve received an invalid content-length".to_string())?;
-            if content_length > MAX_HTTP_REQUEST_BYTES {
-                return Err(format!(
-                    "web_serve request body exceeds the {MAX_HTTP_REQUEST_BYTES} byte limit"
-                ));
+                .map_err(|_| WebParseError::BadRequest)?;
+            if content_length > body_limit_bytes {
+                return Err(WebParseError::TooLarge);
             }
         }
         headers.insert(name, value.to_string());
@@ -2261,25 +2285,46 @@ fn web_parse_request(
     while raw.len() < header_end + content_length {
         let count = stream
             .read(&mut buffer)
-            .map_err(|error| format!("web_serve failed to read request body: {error}"))?;
+            .map_err(|_| WebParseError::BadRequest)?;
         if count == 0 {
-            return Err("web_serve received an incomplete request body".into());
+            return Err(WebParseError::BadRequest);
         }
         raw.extend_from_slice(&buffer[..count]);
-        if raw.len() > MAX_HTTP_REQUEST_BYTES + header_end {
-            return Err(format!(
-                "web_serve request exceeds the {MAX_HTTP_REQUEST_BYTES} byte limit"
-            ));
+        if raw.len() > header_end + body_limit_bytes {
+            return Err(WebParseError::TooLarge);
         }
     }
-    let body = raw[header_end..header_end + content_length].to_vec();
-    let body =
-        String::from_utf8(body).map_err(|_| "web_serve request body is not UTF-8".to_string())?;
-    let path = target.split('?').next().unwrap_or(target);
+    let body = String::from_utf8(raw[header_end..header_end + content_length].to_vec())
+        .map_err(|_| WebParseError::BadRequest)?;
+    let (path, query) = match target.split_once('?') {
+        Some((path, query)) => (path, query),
+        None => (target, ""),
+    };
     if path.is_empty() || path.len() > 2048 || !path.starts_with('/') || path.contains("..") {
-        return Err("web_serve received an invalid request path".into());
+        return Err(WebParseError::BadRequest);
     }
-    Ok((method.to_string(), path.to_string(), headers, body))
+    Ok(WebRequestParts {
+        method: method.to_string(),
+        path: path.to_string(),
+        query: query.to_string(),
+        headers,
+        body,
+    })
+}
+
+/// Mirror the web package's `web_parse_query`: keys are kept raw,
+/// values are percent-decoded (`+` stays literal, matching
+/// `url_decode`), a pair without `=` gets "", last value wins.
+/// An invalid percent escape is kept literal instead of failing
+/// the whole request.
+fn web_query_params(query: &str) -> HashMap<String, Value> {
+    let mut out = HashMap::new();
+    for pair in query.split('&').filter(|pair| !pair.is_empty()) {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        let decoded = percent_decode(value).unwrap_or_else(|_| value.to_string());
+        out.insert(key.to_string(), Value::Text(decoded));
+    }
+    out
 }
 
 fn web_static_content_type(path: &Path) -> Option<&'static str> {
@@ -2744,8 +2789,17 @@ fn web_response_value(value: Value, request_id: &str) -> Result<Vec<u8>, String>
             "web handler response exceeds the {MAX_HTTP_RESPONSE_BYTES} byte limit"
         ));
     }
-    let content_type = match fields.get("content_type") {
-        Some(Value::Text(value)) if !value.is_empty() => value.clone(),
+    // The web package's web_response puts content-type in headers;
+    // accept that shape too, with the explicit field winning.
+    let header_content_type = match fields.get("headers") {
+        Some(Value::Map(headers)) => headers
+            .iter()
+            .find_map(|(name, value)| (name.eq_ignore_ascii_case("content-type")).then_some(value)),
+        _ => None,
+    };
+    let content_type = match (fields.get("content_type"), header_content_type) {
+        (Some(Value::Text(value)), _) if !value.is_empty() => value.clone(),
+        (_, Some(Value::Text(value))) if !value.is_empty() => value.clone(),
         _ => "application/json; charset=utf-8".into(),
     };
     if content_type
@@ -2768,6 +2822,23 @@ fn web_response_value(value: Value, request_id: &str) -> Result<Vec<u8>, String>
                 return Err("web handler response headers must contain text values".into());
             };
             let normalized_name = name.to_ascii_lowercase();
+            // Host-owned headers the web package also sets
+            // (web_response / web_security_headers): the host value
+            // above wins, the handler copy is dropped, not an error.
+            // Framing headers (content-length, connection,
+            // transfer-encoding) stay rejected below.
+            if matches!(
+                normalized_name.as_str(),
+                "content-type" | "cache-control" | "x-content-type-options" | "x-request-id"
+            ) {
+                if value.bytes().any(|byte| byte == b'\r' || byte == b'\n') {
+                    return Err(
+                        "web handler response contains an invalid, reserved, or duplicate header"
+                            .into(),
+                    );
+                }
+                continue;
+            }
             if name.is_empty()
                 || name
                     .bytes()
@@ -2922,7 +2993,7 @@ fn web_serve_on_listener(
                 break;
             }
         }
-        let (mut stream, _) = match listener.accept() {
+        let (mut stream, remote) = match listener.accept() {
             Ok(connection) => connection,
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 thread::sleep(Duration::from_millis(10));
@@ -2936,8 +3007,14 @@ fn web_serve_on_listener(
         stream
             .set_write_timeout(Some(Duration::from_secs(2)))
             .map_err(|error| format!("web_serve failed to set write timeout: {error}"))?;
-        let response_bytes = match web_parse_request(&mut stream) {
-            Ok((method, path, headers, body)) => {
+        let response_bytes = match web_parse_request(&mut stream, MAX_HTTP_REQUEST_BYTES) {
+            Ok(WebRequestParts {
+                method,
+                path,
+                query,
+                headers,
+                body,
+            }) => {
                 let request_id = web_request_id(&headers, Some(context));
                 let mut matched_path = false;
                 let mut response = None;
@@ -2988,6 +3065,12 @@ fn web_serve_on_listener(
                         ),
                     );
                     request.insert("params".into(), Value::Map(params));
+                    request.insert("query".into(), Value::Map(web_query_params(&query)));
+                    request.insert("query_params".into(), Value::Map(web_query_params(&query)));
+                    request.insert("query_string".into(), Value::Text(query.clone()));
+                    request.insert("user".into(), Value::Text(String::new()));
+                    request.insert("remote_addr".into(), Value::Text(remote.to_string()));
+                    request.insert("scheme".into(), Value::Text("http".into()));
                     response = Some(
                         match call_function_with_context(
                             &handler,
@@ -3013,6 +3096,8 @@ fn web_serve_on_listener(
                     }
                 })
             }
+            // web_serve keeps its historic 400 for oversize too;
+            // http_serve is the surface that answers 413.
             Err(_error) => web_error_response(
                 400,
                 "bad_request",
@@ -3056,6 +3141,231 @@ fn web_serve_with_context(
     let listener = TcpListener::bind(("127.0.0.1", port))
         .map_err(|error| format!("web_serve failed to bind: {error}"))?;
     web_serve_on_listener(listener, routes, funcs, context, max_requests)
+}
+
+struct HttpServeOptions {
+    host: IpAddr,
+    port: u16,
+    max_requests: Option<usize>,
+    body_limit_bytes: usize,
+    read_timeout: Duration,
+}
+
+fn http_serve_resolve_handler(
+    value: &Value,
+    funcs: &HashMap<String, Rc<Function>>,
+) -> Result<Rc<Function>, String> {
+    match value {
+        Value::Callable(function) => Ok(function.clone()),
+        Value::Text(name) => funcs
+            .get(name)
+            .cloned()
+            .ok_or_else(|| format!("http_serve handler not found: {name}")),
+        _ => Err("http_serve handler must be a function or function name".into()),
+    }
+}
+
+fn http_serve_parse_options(
+    handler_value: &Value,
+    options_value: Option<&Value>,
+    funcs: &HashMap<String, Rc<Function>>,
+) -> Result<(Rc<Function>, HttpServeOptions), String> {
+    let handler = http_serve_resolve_handler(handler_value, funcs)?;
+    let mut options = HttpServeOptions {
+        host: "127.0.0.1".parse().expect("loopback literal parses"),
+        port: 8000,
+        max_requests: None,
+        body_limit_bytes: DEFAULT_HTTP_BODY_LIMIT_BYTES,
+        read_timeout: Duration::from_millis(10_000),
+    };
+    let Some(Value::Map(fields)) = options_value else {
+        return Err(
+            "http_serve_options expects a handler and an options map {host, port, max_requests, body_limit_bytes, read_timeout_ms}"
+                .into(),
+        );
+    };
+    for (key, value) in fields {
+        match (key.as_str(), value) {
+            ("host", Value::Text(host)) => {
+                options.host = host.parse::<IpAddr>().map_err(|_| {
+                    format!(
+                        "http_serve host must be an IP address (got {host:?}); use 127.0.0.1 for loopback"
+                    )
+                })?;
+            }
+            ("port", Value::Number(port)) if (0..=u16::MAX as i64).contains(port) => {
+                options.port = *port as u16;
+            }
+            ("max_requests", Value::Number(0)) => options.max_requests = None,
+            ("max_requests", Value::Number(limit)) if *limit > 0 => {
+                options.max_requests = Some(*limit as usize);
+            }
+            ("body_limit_bytes", Value::Number(limit))
+                if (1024..=MAX_HTTP_BODY_LIMIT_BYTES as i64).contains(limit) =>
+            {
+                options.body_limit_bytes = *limit as usize;
+            }
+            ("read_timeout_ms", Value::Number(ms)) if (100..=60_000).contains(ms) => {
+                options.read_timeout = Duration::from_millis(*ms as u64);
+            }
+            ("host" | "port" | "max_requests" | "body_limit_bytes" | "read_timeout_ms", _) => {
+                return Err(format!("http_serve option {key} has an invalid value"));
+            }
+            _ => return Err(format!("http_serve unknown option: {key}")),
+        }
+    }
+    Ok((handler, options))
+}
+
+fn http_serve_on_listener(
+    listener: TcpListener,
+    handler: &Rc<Function>,
+    funcs: &HashMap<String, Rc<Function>>,
+    context: &mut ExecutionContext,
+    options: &HttpServeOptions,
+) -> Result<Value, String> {
+    listener
+        .set_nonblocking(true)
+        .map_err(|error| format!("http_serve failed to configure listener: {error}"))?;
+    let address = listener
+        .local_addr()
+        .map_err(|error| format!("http_serve failed to read bound address: {error}"))?;
+    let mut served = 0usize;
+    loop {
+        if options.max_requests.is_some_and(|limit| served >= limit) {
+            break;
+        }
+        let (mut stream, remote) = match listener.accept() {
+            Ok(connection) => connection,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(10));
+                continue;
+            }
+            Err(error) => return Err(format!("http_serve failed to accept: {error}")),
+        };
+        let _ = stream.set_read_timeout(Some(options.read_timeout));
+        let _ = stream.set_write_timeout(Some(options.read_timeout));
+        let response_bytes = match web_parse_request(&mut stream, options.body_limit_bytes) {
+            Ok(parts) => {
+                let request_id = web_request_id(&parts.headers, Some(context));
+                let query_params = web_query_params(&parts.query);
+                let request = map_value([
+                    ("method".into(), Value::Text(parts.method)),
+                    ("path".into(), Value::Text(parts.path)),
+                    // `query` is the parsed map, matching the web
+                    // package's web_request shape; the raw string is
+                    // preserved as `query_string`.
+                    ("query".into(), Value::Map(query_params.clone())),
+                    ("query_params".into(), Value::Map(query_params)),
+                    ("query_string".into(), Value::Text(parts.query)),
+                    (
+                        "headers".into(),
+                        Value::Map(
+                            parts
+                                .headers
+                                .iter()
+                                .map(|(key, value)| (key.clone(), Value::Text(value.clone())))
+                                .collect(),
+                        ),
+                    ),
+                    ("body".into(), Value::Text(parts.body)),
+                    ("params".into(), Value::Map(HashMap::new())),
+                    ("user".into(), Value::Text(String::new())),
+                    ("request_id".into(), Value::Text(request_id.clone())),
+                    ("remote_addr".into(), Value::Text(remote.to_string())),
+                    ("scheme".into(), Value::Text("http".into())),
+                ]);
+                match call_function_with_context(handler, vec![request], funcs, context) {
+                    Ok(result) => web_result_response(result, &request_id)
+                        .unwrap_or_else(|_| web_error_response(500, "handler_error", &request_id)),
+                    // Handler errors never leak to the client; the
+                    // server stays up for the next request.
+                    Err(_) => web_error_response(500, "handler_error", &request_id),
+                }
+            }
+            Err(WebParseError::TooLarge) => web_error_response(
+                413,
+                "payload_too_large",
+                &web_request_id(&HashMap::new(), Some(context)),
+            ),
+            Err(WebParseError::BadRequest) => web_error_response(
+                400,
+                "bad_request",
+                &web_request_id(&HashMap::new(), Some(context)),
+            ),
+        };
+        let _ = stream.write_all(&response_bytes);
+        served += 1;
+    }
+    Ok(map_value([
+        ("address".into(), Value::Text(address.to_string())),
+        ("served".into(), Value::Number(served as i64)),
+        ("shutdown_reason".into(), Value::Text("max_requests".into())),
+    ]))
+}
+
+/// `http_serve(port, handler[, max_requests])` (loopback) and
+/// `http_serve_options(handler, options)`. Sequential, HTTP/1.1,
+/// `connection: close`, no TLS — a development server; put a
+/// reverse proxy in front for production.
+fn http_serve_with_context(
+    name: &str,
+    args: &[Value],
+    funcs: &HashMap<String, Rc<Function>>,
+    context: &mut ExecutionContext,
+) -> Result<Value, String> {
+    http_serve_with_context_mode(name, args, funcs, context, untrusted_mode())
+}
+
+fn http_serve_with_context_mode(
+    name: &str,
+    args: &[Value],
+    funcs: &HashMap<String, Rc<Function>>,
+    context: &mut ExecutionContext,
+    restricted: bool,
+) -> Result<Value, String> {
+    require_capability_for_mode("network access", restricted)?;
+    let (handler, options) = if name == "http_serve_options" {
+        if args.len() != 2 {
+            return Err("http_serve_options expects a handler and an options map".into());
+        }
+        http_serve_parse_options(&args[0], Some(&args[1]), funcs)?
+    } else {
+        if args.len() != 2 && args.len() != 3 {
+            return Err("http_serve expects port, handler, and optional max_requests".into());
+        }
+        let port = match &args[0] {
+            Value::Number(value) if (0..=u16::MAX as i64).contains(value) => *value,
+            _ => return Err("http_serve expects a numeric port from 0 to 65535".into()),
+        };
+        let max_requests = match args.get(2) {
+            None | Some(Value::Number(0)) => 0,
+            Some(Value::Number(value)) if *value > 0 => *value,
+            _ => return Err("http_serve max_requests must be a non-negative number".into()),
+        };
+        let options_map = Value::Map(
+            [
+                ("port".to_string(), Value::Number(port)),
+                ("max_requests".to_string(), Value::Number(max_requests)),
+            ]
+            .into_iter()
+            .collect(),
+        );
+        http_serve_parse_options(&args[1], Some(&options_map), funcs)?
+    };
+    let listener = TcpListener::bind((options.host, options.port)).map_err(|error| {
+        format!(
+            "http_serve failed to bind {}:{}: {error} (port in use?)",
+            options.host, options.port
+        )
+    })?;
+    if !options.host.is_loopback() {
+        eprintln!(
+            "http_serve: listening on {}:{} - development server; put a reverse proxy (TLS) in front for production",
+            options.host, options.port
+        );
+    }
+    http_serve_on_listener(listener, &handler, funcs, context, &options)
 }
 
 fn percent_encode(value: &str) -> String {
@@ -4489,6 +4799,9 @@ fn ast_expression_with_context_inner(
                         .collect::<Vec<_>>();
                     if name == "web_serve" {
                         return web_serve_with_context(&positional, funcs, context);
+                    }
+                    if name == "http_serve" || name == "http_serve_options" {
+                        return http_serve_with_context(name, &positional, funcs, context);
                     }
                     if let Some(value) = super::direct_builtin_with_context(
                         name,
@@ -6701,10 +7014,12 @@ pub(crate) fn execute_lines_with_context(
 mod tests {
     use super::{
         configuration_path, direct_builtin, direct_external_builtin, direct_io_builtin,
-        execute_ast_program, execute_ast_program_with_context, execute_lines, http_serve_once,
-        infer_runtime_substitution, json_to_value, process_timeout_error, process_timeout_ms,
-        require_capability_for_mode, validate_network_destination_for_mode, value_to_json,
-        web_path_matches, web_route_path_is_valid, web_serve_on_listener, web_validate_route_table,
+        execute_ast_program, execute_ast_program_with_context, execute_lines,
+        http_serve_on_listener, http_serve_once, http_serve_parse_options,
+        http_serve_with_context_mode, infer_runtime_substitution, json_to_value,
+        process_timeout_error, process_timeout_ms, require_capability_for_mode,
+        validate_network_destination_for_mode, value_to_json, web_path_matches, web_query_params,
+        web_route_path_is_valid, web_serve_on_listener, web_validate_route_table,
         web_validate_routes, MAX_HTTP_REQUEST_BYTES,
     };
     use crate::ast::parse_program;
@@ -8876,6 +9191,138 @@ let routes = [{"method": "GET", "path": "/", "handler": "home"}, {"method": "GET
             .expect("native Web test server should join")
             .expect("native Web test server should complete");
         assert_eq!(served, 10);
+    }
+
+    #[test]
+    fn http_serve_handler_form_serves_query_echo_and_isolates_errors() {
+        // Query semantics mirror the web package's web_parse_query.
+        let params = web_query_params("name=smith%20a&flag&name=last&bad=%zz");
+        assert_eq!(params.get("name"), Some(&Value::Text("last".into())));
+        assert_eq!(params.get("flag"), Some(&Value::Text(String::new())));
+        assert_eq!(params.get("bad"), Some(&Value::Text("%zz".into())));
+
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("test listener should bind");
+        let port = listener.local_addr().expect("address").port();
+        let server = thread::spawn(move || -> Result<i64, String> {
+            let program = parse_program(
+                "fn app(request):\n    if request[\"path\"] == \"/boom\":\n        raise \"secret handler detail\"\n    if request[\"path\"] == \"/query\":\n        return {\"status\": 200, \"body\": request[\"query_params\"][\"name\"] + \"|\" + request[\"query_string\"] + \"|\" + request[\"scheme\"]}\n    return {\"status\": 200, \"body\": request[\"method\"] + \" \" + request[\"path\"] + \" \" + request[\"body\"]}\n",
+            )
+            .expect("http_serve test program should parse");
+            let mut vars = HashMap::<String, Value>::new();
+            let mut funcs = HashMap::<String, Rc<Function>>::new();
+            let mut context = ExecutionContext::new();
+            execute_ast_program_with_context(
+                &program,
+                &mut vars,
+                &mut funcs,
+                &mut context,
+                Path::new("."),
+            )
+            .expect("http_serve test program should execute");
+            let handler = funcs.get("app").cloned().ok_or("app handler missing")?;
+            let options = super::HttpServeOptions {
+                host: "127.0.0.1".parse().expect("loopback"),
+                port,
+                max_requests: Some(5),
+                body_limit_bytes: 1024,
+                read_timeout: Duration::from_secs(2),
+            };
+            let result =
+                http_serve_on_listener(listener, &handler, &funcs, &mut context, &options)?;
+            let Value::Map(fields) = result else {
+                return Err("http_serve result should be a map".into());
+            };
+            assert_eq!(
+                fields.get("shutdown_reason"),
+                Some(&Value::Text("max_requests".into()))
+            );
+            match fields.get("served") {
+                Some(Value::Number(served)) => Ok(*served),
+                _ => Err("http_serve served should be numeric".into()),
+            }
+        });
+        let request = |raw: &str| {
+            let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("server should accept");
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .expect("timeout");
+            stream.write_all(raw.as_bytes()).expect("write request");
+            let mut response = String::new();
+            // connection: close, so read to EOF (bounded by timeout).
+            let _ = stream.read_to_string(&mut response);
+            response
+        };
+        let query = request("GET /query?name=smith HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        assert!(query.starts_with("HTTP/1.1 200 OK\r\n"), "{query:?}");
+        assert!(query.ends_with("smith|name=smith|http"), "{query:?}");
+        let echo =
+            request("POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\na=1");
+        assert!(echo.ends_with("POST /echo a=1"), "{echo:?}");
+        let boom = request("GET /boom HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        assert!(
+            boom.starts_with("HTTP/1.1 500 Internal Server Error\r\n"),
+            "{boom:?}"
+        );
+        assert!(boom.contains(r#""error":"handler_error""#));
+        assert!(
+            !boom.contains("secret handler detail"),
+            "handler error must not leak: {boom:?}"
+        );
+        let too_large =
+            request("POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2048\r\n\r\n");
+        assert!(
+            too_large.starts_with("HTTP/1.1 413 Payload Too Large\r\n"),
+            "{too_large:?}"
+        );
+        // Server stayed up after the handler error and the 413.
+        let after = request("GET /alive HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        assert!(after.starts_with("HTTP/1.1 200 OK\r\n"), "{after:?}");
+        assert_eq!(server.join().expect("join").expect("serve"), 5);
+    }
+
+    #[test]
+    fn http_serve_denied_in_untrusted_mode_and_validates_options() {
+        let funcs = HashMap::<String, Rc<Function>>::new();
+        let mut context = ExecutionContext::new();
+        let denied = http_serve_with_context_mode(
+            "http_serve",
+            &[Value::Number(0), Value::Text("app".into())],
+            &funcs,
+            &mut context,
+            true,
+        );
+        assert!(denied
+            .expect_err("untrusted must deny")
+            .contains("network access is disabled"),);
+        // Unknown option keys and non-IP hosts fail before any bind.
+        let program =
+            parse_program("fn app(request):\n    return {\"status\": 200, \"body\": \"ok\"}\n")
+                .expect("parse");
+        let mut vars = HashMap::<String, Value>::new();
+        let mut funcs = HashMap::<String, Rc<Function>>::new();
+        execute_ast_program(&program, &mut vars, &mut funcs, Path::new(".")).expect("execute");
+        let bad_key = Value::Map(
+            [("prot".to_string(), Value::Number(8000))]
+                .into_iter()
+                .collect(),
+        );
+        assert!(
+            http_serve_parse_options(&Value::Text("app".into()), Some(&bad_key), &funcs)
+                .err()
+                .expect("unknown option")
+                .contains("unknown option")
+        );
+        let bad_host = Value::Map(
+            [("host".to_string(), Value::Text("localhost".into()))]
+                .into_iter()
+                .collect(),
+        );
+        assert!(
+            http_serve_parse_options(&Value::Text("app".into()), Some(&bad_host), &funcs)
+                .err()
+                .expect("non-IP host")
+                .contains("IP address")
+        );
     }
 
     #[test]
