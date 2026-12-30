@@ -8,7 +8,7 @@
 
 | အသုံးပြုသူ | ဤနေရာမှ စတင်ရန် | ဆက်လက်ဖတ်ရှုရန် |
 |---|---|---|
-| အသစ်စတင်လေ့လာသူ | [Zepa Language Guide](LEARN_ZEPA_MM.md) | [Usage guide](USAGE.md)၊ [Syntax guide](SYNTAX_GUIDE.md)၊ [examples](../examples) |
+| အသစ်စတင်လေ့လာသူ | [ရိုးရှင်းသော ဥပမာများ](SIMPLE_EXAMPLES_MM.md) | [Zepa Language Guide](LEARN_ZEPA_MM.md)၊ [Usage guide](USAGE.md)၊ [Syntax guide](SYNTAX_GUIDE.md)၊ [examples](../examples) |
 | Language user | [Syntax guide](SYNTAX_GUIDE.md) | [Language specification](LANGUAGE_SPEC_MM.md)၊ [type-check matrix](TYPECHECK_CONFORMANCE_MATRIX_MM.md) |
 | Package author | [Burmese package guide](PACKAGE.md) | [Stdlib index](STDLIB_INDEX_MM.md)၊ [registry/authentication contract](REGISTRY_AUTH_MM.md) |
 | Framework contributor | [Framework guide](FRAMEWORK_MM.md) | [Zepa-first Web guide](ZEPA_WEB_NATIVE_MM.md)၊ [Web Framework guide](WEB_FRAMEWORK_MM.md)၊ [frontend integration guide](FRONTEND_INTEGRATION_MM.md)၊ [production deployment](PRODUCTION_DEPLOYMENT_MM.md)၊ [database operations](DATABASE_PRODUCTION_MM.md)၊ [OAuth2/JWT authentication](AUTH_OAUTH2_JWT_MM.md)၊ [load/chaos testing](LOAD_CHAOS_TESTING_MM.md)၊ [zepa-host adapter](ZEPA_HOST_MM.md)၊ [zepa-host quickstart](ZEPA_HOST_QUICKSTART_MM.md)၊ [Framework starters](../frameworks)၊ [ecosystem roadmap](ECOSYSTEM.md)၊ [package guide](PACKAGE.md) |

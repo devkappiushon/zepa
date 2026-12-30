@@ -6,7 +6,7 @@ applications, built and deployed as native binaries.
 
 ## Current status (read this first)
 
-- Latest release: **v2.13.0** (`zepa`
+- Latest release: **v2.14.0** (published 2026-12-30, master `d06d705`; `zepa`
   binary; legacy `zap.toml`/`ZAP_*` fallbacks). B4 acceptance-contract
   certification was earned under the former Zap name (v2.11.19,
   Zap-named assets/binary); genuine seed evidence passed on Linux,
@@ -15,7 +15,10 @@ applications, built and deployed as native binaries.
   (20/20, pre-mega-9 master). A fast-tier pass with B4 jobs skipped,
   or 0-failed with cancelled/skipped jobs, is still not B4 proof —
   after mega-9/mega-10 changes, B4 must be re-run before it is
-  claimed for the new master.
+  claimed for the new master. Current evidence is partial:
+  Linux+Windows CI #1396 22/22, macOS pending — not full
+  3-platform B4, not full green; last full 3-platform evidence
+  CI #1303 on `6a471fa`.
 - Honesty boundary: the **shipped CLI is still the Rust reference**
   (`self_hosted=false`). B4 certification is not a claim that Zepa
   already builds itself entirely; that is the next stage.
@@ -69,7 +72,7 @@ make test
 - Starter tasks: [`good first issue`](https://github.com/hidecard/zepa/labels/good%20first%20issue)
   and [`help wanted`](https://github.com/hidecard/zepa/labels/help%20wanted)
 - Docs EN/MM parity, examples, and diagnostics wording
-- Package registry packages (10 official packages live; signing pending)
+- Package registry packages (79 official packages live; signing pending, checksum-only)
 - Questions and ideas: [Discussions](https://github.com/hidecard/zepa/discussions) (EN/MM welcome)
 
 ## Your first PR

@@ -2,9 +2,9 @@
 
 > **ညွှန်ကြားချက်:** လုပ်ပြီးမှု ၁၅ ဆင့်، မီလိုန် ၇ ခုနဲ့ contributor tracker တို ထပ်မံဖတ်ရှုလိုပါက [TODO.md](../TODO.md) ကို ကြည့်ပါ။ ဤဖိုင်သည် အချိန်ကြာချက်အဖြစ် သုံးပါသည်။
 
-> B4 status (literal): partial — CI #1380 Linux+Windows only, macOS pending (not full 3-platform B4, not full green); last full-evidence CI #1303 passed 20/20 on 2026-12-27 (pre-mega-9 master `6a471fa`) and does not certify this tree; shipped CLI is the Rust reference (`self_hosted=false`).
+> B4 status (literal): B4 partial (Linux+Windows, CI #1396 22/22), macOS ကျန်သေး — full 3-platform B4 မဟုတ် / full green မဟုတ်; နောက်ဆုံး full 3-platform အထောက်အထား CI #1303 (`6a471fa`); `self_hosted=false`; shipped CLI က Rust reference (`self_hosted=false`)။
 
-> လက်ရှိ release: v2.13.0 Latest (2026-12-26 publish, asset 18 ခု)။ Registry index: official package 10 ခု live (0.1.0, signing ကျန်သေး); Zepa Studio catalog: entry 19 ခု (installable အရေအတွက် မဟုတ်ပါ)။
+> လက်ရှိ release: v2.14.0 Latest publish ပြီး (2026-12-30, master `d06d705`)။ Registry index: official package 79 ခု live (signing ကျန်သေး, checksum-only); `web` package 0.2.0 live, `http_serve` handler runtime ထဲ မရောက်သေး (dispatch core ပဲ)။ B4 partial (Linux+Windows, CI #1396 22/22), macOS ကျန်သေး — full 3-platform B4 မဟုတ်၊ full green မဟုတ်; နောက်ဆုံး full 3-platform အထောက်အထား CI #1303 (`6a471fa`); macOS asset ကျန်သေး; `self_hosted=false`။ Zepa Studio catalog: entry 19 ခု (installable အရေအတွက် မဟုတ်ပါ၊ registry 79 နှင့် resync ကျန်သေး)။
 
 ## အလွန်အရေးကြီး Reference
 

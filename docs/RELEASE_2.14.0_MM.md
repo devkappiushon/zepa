@@ -1,11 +1,7 @@
 # Zepa v2.14.0 — release notes
 
-<!-- 2027-01-01 release အတွက် 2026-12-29 ပြင်ဆင်ပြီး။ မတင်မီ bump head
-     CI verdict နှင့် asset အရေအတွက် အတိအကျကို verified အထောက်အထားမှ
-     ဖြည့်ပြီး ဤ comment ကို ဖျက်ပါ။ -->
-
 v2.13.0 နောက်ပိုင်း language၊ registry၊ editor နှင့် self-hosting
-တိုးတက်မှု။ ရည်မှန်းရက်: 2027-01-01 သောကြာနေ့။
+တိုးတက်မှု။ 2026-12-30 တွင် Latest အဖြစ် publish ပြီး (master `d06d705`)။ B4 အထောက်အထား partial (Linux+Windows, CI #1396 22/22), macOS ကျန်သေး — full 3-platform B4 မဟုတ်၊ full green မဟုတ်; နောက်ဆုံး full 3-platform အထောက်အထား CI #1303 (`6a471fa`); `self_hosted=false`။
 
 ## အဓိကအချက်များ
 
@@ -56,7 +52,7 @@ v2.13.0 နောက်ပိုင်း language၊ registry၊ editor နှ�
 ## B4 အခြေအနေ — partial၊ အတိအကျ ဖတ်ပါ
 
 ဤ tree အတွက် B4 အထောက်အထားသည် **partial** ဖြစ်သည်: CI
-**#1380** သည် **Linux + Windows** ကို လွှမ်းခြုံပြီး **macOS leg
+**#1396** (22/22) သည် **Linux + Windows** ကို လွှမ်းခြုံပြီး **macOS leg
 ကျန်သေးသည်** (runner budget မရှိသဖြင့် mac ကို ဆုံးဖြတ်ချက်ဖြင့်
 ချန်ထားခြင်းဖြစ်ပြီး အောင်မြင်ခြင်း မဟုတ်ပါ)။ ဤသည်မှာ full
 3-platform B4 မဟုတ်သကဲ့သို့ "full green" လည်း မဟုတ်ပါ။

@@ -4,13 +4,13 @@
 
 ## [Unreleased]
 
-## [2.14.0] - 2027-01-01
+## [2.14.0] - 2026-12-30
 
 ### Release summary
 - Registry: **79 packages live** (signing pending, checksum-only); signature policy, index cache, and `zepa registry cache verify` as described in `docs/RELEASE_2.14.0_EN.md`.
 - M5 self-hosting integration landed on master (dynamic runtime, `list_dir` manifest 63, seed, lowering manifest 77); integration fixpoint passed locally with seed2=seed3 byte-identical. Shipped CLI remains the Rust reference; `self_hosted=false` until CI/B4 evidence and the docs flip.
 - H0 `web_serve` capability fix; compiler generic default type arguments.
-- B4 evidence is **partial (Linux+Windows, CI #1380); macOS pending** — not full 3-platform B4, not full green. The macOS arm64 release asset is pending and not yet downloadable.
+- B4 evidence is **partial (Linux+Windows, CI #1396 22/22); macOS pending** — not full 3-platform B4, not full green. The macOS arm64 release asset is pending and not yet downloadable.
 - VS Code extension stays **v0.3.0** on the Marketplace (separate versioning; the version validator now asserts the extension's own version instead of the language version).
 - Note: the M5 slice entries below predate the M5 integration landing; their "M5 self-build remains BLOCKED" wording is superseded by the landing + local fixpoint pass above, while `self_hosted=false` still stands.
 

@@ -6,6 +6,8 @@
 
 [English](README.md) · **မြန်မာ** · [Documentation hub (EN)](docs/DOCUMENTATION_NAVIGATION_EN.md) · [Documentation hub (MM)](docs/DOCUMENTATION_NAVIGATION_MM.md) · [Language guide](docs/LEARN_ZEPA_MM.md) · [Roadmap](docs/ROADMAP.md) · [Contributors](docs/CONTRIBUTORS.md)
 
+> **ကြေညာချက်:** [v2.14.0 release notes](https://github.com/hidecard/zepa/releases/tag/v2.14.0) · [Discussion #28](https://github.com/hidecard/zepa/discussions/28)
+
 Zepa သည် standalone native CLI နှင့် runtime ပါဝင်သော၊ ဖတ်ရလွယ်သည့် AI-native programming language ဖြစ်သည်။ လူများနှင့် AI coding tools များက `.zp` source ကို ရှင်းလင်းသော diagnostics များဖြင့် ဖတ်၊ ရေး၊ စစ်ဆေး၊ format လုပ်၊ test လုပ်နိုင်ရန် ဒီဇိုင်းဆွဲထားသည်။
 
 Zepa ကို ယခင်က **Zap** ဟု ခေါ်ခဲ့သည်။ Source files များသည် `.zp` extension ကိုပင် ဆက်သုံးပြီး၊ legacy `zap.toml`, `zap.lock` နှင့် `ZAP_*` environment names များကိုလည်း fallback အဖြစ် ဆက်ဖတ်နိုင်သည်။ [CHANGELOG.md](CHANGELOG.md) ကို ကြည့်ပါ။
@@ -34,11 +36,11 @@ Zepa ကို ယခင်က **Zap** ဟု ခေါ်ခဲ့သည်။ 
 | Project files | `zepa.toml`, `zepa.lock` (legacy `zap.toml` / `zap.lock` ဆက်ဖတ်နိုင်သည်) |
 | Runtime | Standalone native CLI/runtime; Zepa programs များ run ရန် Python, Node.js, Rust runtime မလိုပါ |
 | Release platforms | Linux x86_64, Windows x86_64 (macOS ARM64 asset pending — ကျန်သေး) |
-| Bootstrap အတင့် | B4 full-evidence rerun pending on current master; self_hosted=false |
+| Bootstrap အတင့် | B4 partial (Linux+Windows, CI #1396 22/22), macOS ကျန်သေး — full 3-platform B4 မဟုတ် / full green မဟုတ်; နောက်ဆုံး full 3-platform အထောက်အထား CI #1303 (`6a471fa`); `self_hosted=false` |
 | Reference implementation | Rust native CLI/runtime သည် complete semantics ၏ owner အဖြစ် ဆက်ရှိနေသည် (`self_hosted=false`) |
 | License | MIT |
 
-**ရိုးသားသော ကန့်သတ်ချက်:** B4 certification သည် acceptance contract ကိုသာ လွှမ်းခြုံသည် — Linux, Windows, macOS တို့တွင် full Bootstrap Platform Equivalence နှင့် cross-platform comparison ဖြစ်သည်။ Zepa ဖြင့် ရေးထားသော implementation က language semantics အားလုံးကို ပိုင်ဆိုင်ပြီဟု မဆိုလိုသေးပါ။ Rust reference implementation ကပင် ဆက်ပိုင်ဆိုင်နေသည်။
+**ရိုးသားသော ကန့်သတ်ချက်:** ဒီ tree အတွက် B4 အထောက်အထားက partial ပါ (Linux+Windows, CI #1396 22/22; macOS ကျန်သေး; နောက်ဆုံး full 3-platform အထောက်အထား CI #1303, `6a471fa`) နှင့် acceptance contract ကိုသာ လွှမ်းခြုံသည်။ Zepa ဖြင့် ရေးထားသော implementation က language semantics အားလုံးကို ပိုင်ဆိုင်ပြီဟု မဆိုလိုသေးပါ။ Rust reference implementation ကပင် ဆက်ပိုင်ဆိုင်နေသည် (`self_hosted=false`)။
 
 English နှင့် မြန်မာ နှစ်ဘာသာလုံး sync လုပ်ထားသော canonical status: [docs/CURRENT_STATUS_EN.md](docs/CURRENT_STATUS_EN.md) · [docs/CURRENT_STATUS_MM.md](docs/CURRENT_STATUS_MM.md)။ Release history: [CHANGELOG.md](CHANGELOG.md)။
 
@@ -131,7 +133,7 @@ Projects များသည် ရိုးရှင်းပြီး user-mana
 
 Package registry သည် 2026-12-26 တွင် live ဖြစ်ခဲ့သည်။ Index သည် <https://zepalang-dev.github.io/zepa-packages/index.json> တွင်ရှိပြီး registry repository မှာ [ZepaLang-Dev/zepa-packages](https://github.com/ZepaLang-Dev/zepa-packages) ဖြစ်သည်။
 
-- **Official packages 55 ခု** register လုပ်ထားသည်။ `test`, `json`, `log`, `sqlite`, `jwt` တို့ကို ယခု သုံးနိုင်ပြီး `env`, `datetime`, `csv`, `http`, `markdown` အပါအဝင် live index တွင် ပါဝင်သည် (validate registry CI green)။ Index တွင် ပါဝင်ခြင်းသည် package တိုင်း feature-complete ဖြစ်သည်ဟု မဆိုလိုပါ။ Resolver/semver မှာ partial ဖြစ်နေဆဲဖြစ်ပြီး `self_hosted=false` ဖြစ်သည်။
+- **Official packages 79 ခု** register လုပ်ထားသည်။ `test`, `json`, `log`, `sqlite`, `jwt` တို့ကို ယခု သုံးနိုင်ပြီး `env`, `datetime`, `csv`, `http`, `markdown` အပါအဝင် live index တွင် ပါဝင်သည် (validate registry CI green)။ Index တွင် ပါဝင်ခြင်းသည် package တိုင်း feature-complete ဖြစ်သည်ဟု မဆိုလိုပါ။ Resolver/semver မှာ partial ဖြစ်နေဆဲဖြစ်ပြီး `self_hosted=false` ဖြစ်သည်။
 - Packages များကို checksum-verified `.zpkg` artifacts အဖြစ် ပို့သည်။ `zepa add json` ယခု အလုပ်လုပ်သည်။
 - Bundled templates လေးခု ရှိသည်: `hello`, `cli`, `api`, `library`။
 - **ရိုးသားသော အခြေအနေ:** index checksum verification အလုပ်လုပ်သော်လည်း maintainer signing (`_index.json.asc`) pending ဖြစ်နေသေးသဖြင့် signature verification ကို မကြေညာသေးပါ။
@@ -159,6 +161,7 @@ English နှင့် မြန်မာ documentation များကို �
 | Topic | English | မြန်မာ |
 | --- | --- | --- |
 | Learn Zepa | [docs/LEARN_ZEPA_EN.md](docs/LEARN_ZEPA_EN.md) | [docs/LEARN_ZEPA_MM.md](docs/LEARN_ZEPA_MM.md) |
+| Simple examples | [docs/SIMPLE_EXAMPLES_EN.md](docs/SIMPLE_EXAMPLES_EN.md) | [docs/SIMPLE_EXAMPLES_MM.md](docs/SIMPLE_EXAMPLES_MM.md) |
 | Usage | [docs/USAGE_EN.md](docs/USAGE_EN.md) | [docs/USAGE_MM.md](docs/USAGE_MM.md) |
 | Syntax guide | [docs/SYNTAX_GUIDE_EN.md](docs/SYNTAX_GUIDE_EN.md) | [docs/SYNTAX_GUIDE_MM.md](docs/SYNTAX_GUIDE_MM.md) |
 | Language specification | [docs/LANGUAGE_SPEC_EN.md](docs/LANGUAGE_SPEC_EN.md) | [docs/LANGUAGE_SPEC_MM.md](docs/LANGUAGE_SPEC_MM.md) |

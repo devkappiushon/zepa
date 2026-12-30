@@ -1,11 +1,7 @@
 # Zepa v2.14.0 — release notes
 
-<!-- Prepared 2026-12-29 for the 2027-01-01 release. Before publishing,
-     fill the CI verdict on the bump head and the exact asset count from
-     verified evidence, and remove this comment. -->
-
 Language, registry, editor, and self-hosting progress since v2.13.0.
-Target release: Friday 2027-01-01.
+Published 2026-12-30 as Latest (master `d06d705`). B4 evidence is partial (Linux+Windows, CI #1396 22/22), macOS pending — not full 3-platform B4, not full green; last full 3-platform evidence CI #1303 on `6a471fa`; `self_hosted=false`.
 
 ## Highlights
 
@@ -55,7 +51,7 @@ Target release: Friday 2027-01-01.
 
 ## B4 status — partial, read exactly
 
-B4 evidence for this tree is **partial**: CI **#1380** covers
+B4 evidence for this tree is **partial**: CI **#1396** (22/22) covers
 **Linux + Windows**; the **macOS leg is pending** (runner budget —
 there is no budget to top up, so macOS was excluded by decision, not
 by a pass). This is not full 3-platform B4 and not "full green". The

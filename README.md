@@ -36,11 +36,11 @@ Zepa was formerly named **Zap**. Source files still use the `.zp` extension, and
 | Project files | `zepa.toml`, `zepa.lock` (legacy `zap.toml` / `zap.lock` still readable) |
 | Runtime | Standalone native CLI/runtime; no Python, Node.js, or Rust runtime is required to run Zepa programs |
 | Release platforms | Linux x86_64, Windows x86_64 (macOS ARM64 asset pending) |
-| Bootstrap stage | B4 partial (Linux+Windows, CI #1380), macOS pending — not full 3-platform B4 / not full green; self_hosted=false |
+| Bootstrap stage | B4 partial (Linux+Windows, CI #1396 22/22), macOS pending — not full 3-platform B4 / not full green; last full 3-platform evidence CI #1303 on `6a471fa`; `self_hosted=false` |
 | Reference implementation | Rust native CLI/runtime remains the owner of complete semantics (`self_hosted=false`) |
 | License | MIT |
 
-**Honest boundary:** B4 evidence for this tree is partial (Linux+Windows, CI #1380; macOS pending) and covers the acceptance contract only. It does not mean the Zepa-written implementation owns all language semantics yet; the Rust reference implementation still does (`self_hosted=false`).
+**Honest boundary:** B4 evidence for this tree is partial (Linux+Windows, CI #1396 22/22; macOS pending; last full 3-platform evidence CI #1303 on `6a471fa`) and covers the acceptance contract only. It does not mean the Zepa-written implementation owns all language semantics yet; the Rust reference implementation still does (`self_hosted=false`).
 
 Canonical status, kept in sync in English and Burmese: [docs/CURRENT_STATUS_EN.md](docs/CURRENT_STATUS_EN.md) · [docs/CURRENT_STATUS_MM.md](docs/CURRENT_STATUS_MM.md). Release history: [CHANGELOG.md](CHANGELOG.md).
 
@@ -161,6 +161,7 @@ English and Burmese documentation are kept in sync in pairs. Start from the navi
 | Topic | English | မြန်မာ |
 | --- | --- | --- |
 | Learn Zepa | [docs/LEARN_ZEPA_EN.md](docs/LEARN_ZEPA_EN.md) | [docs/LEARN_ZEPA_MM.md](docs/LEARN_ZEPA_MM.md) |
+| Simple examples | [docs/SIMPLE_EXAMPLES_EN.md](docs/SIMPLE_EXAMPLES_EN.md) | [docs/SIMPLE_EXAMPLES_MM.md](docs/SIMPLE_EXAMPLES_MM.md) |
 | Usage | [docs/USAGE_EN.md](docs/USAGE_EN.md) | [docs/USAGE_MM.md](docs/USAGE_MM.md) |
 | Syntax guide | [docs/SYNTAX_GUIDE_EN.md](docs/SYNTAX_GUIDE_EN.md) | [docs/SYNTAX_GUIDE_MM.md](docs/SYNTAX_GUIDE_MM.md) |
 | Language specification | [docs/LANGUAGE_SPEC_EN.md](docs/LANGUAGE_SPEC_EN.md) | [docs/LANGUAGE_SPEC_MM.md](docs/LANGUAGE_SPEC_MM.md) |

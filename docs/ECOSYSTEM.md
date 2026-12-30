@@ -8,7 +8,7 @@ Zepa သည် language core တစ်ခုအပေါ်တွင် domain-s
 |---|---|---|
 | Zepa Core | syntax၊ parser၊ values၊ functions၊ modules၊ runtime | လက်ရှိတည်ဆောက်နေသည် |
 | Standard Library | collections၊ JSON၊ file၊ time၊ networking၊ process နှင့် testing APIs | တစ်စိတ်တစ်ပိုင်းရှိသည် |
-| Package Tooling | `zepa.toml`၊ local modules၊ dependencies၊ lockfile၊ registry | manifest၊ deterministic lockfile၊ nested local graph/cycle validation နှင့် registry-ready metadata ရှိသည်; remote registry live (official package 10 ခု 0.1.0, signing ကျန်သေး, signature `unverified`) |
+| Package Tooling | `zepa.toml`၊ local modules၊ dependencies၊ lockfile၊ registry | manifest၊ deterministic lockfile၊ nested local graph/cycle validation နှင့် registry-ready metadata ရှိသည်; remote registry live (official package 79 ခု, signing ကျန်သေး checksum-only, signature `unverified`) |
 | Domain Frameworks | Web၊ App/Mobile၊ AI နှင့် IoT contract starters | Web native runtime/asset/API slice implemented; production adapters deferred |
 | Platform Runtimes | native OS၊ browser/WASM၊ Android၊ GPU နှင့် microcontroller | Host adapters and target runtimes are roadmap work |
 
