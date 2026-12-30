@@ -1,0 +1,30 @@
+name: Apply docs flip and http_serve patches
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 0
+      - name: Apply patches and push
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git apply --check zepa-main-docs-flip-v214.patch
+          git apply zepa-main-docs-flip-v214.patch
+          rm zepa-main-docs-flip-v214.patch
+          git add -A
+          git status --short
+          git commit -m "feat: docs flip + studio (v2.14)"
+          git apply --check zepa-http-serve-v215.patch
+          git apply zepa-http-serve-v215.patch
+          rm zepa-http-serve-v215.patch .github/workflows/apply-docs-flip-http-serve.yml
+          git add -A
+          git status --short
+          git commit -m "feat: http_serve (v2.15)"
+          git push origin HEAD:master
